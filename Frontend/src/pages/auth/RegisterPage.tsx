@@ -188,7 +188,8 @@ export default function RegisterPage() {
           response.notice ||
             t('Your account has been created and sent to the administrator for approval. You will be able to sign in once it has been activated.'),
         );
-        navigate('/login');
+        // replace: true so Back does not return to the completed sign-up form.
+        navigate('/login', { replace: true });
       }
     } catch (err) {
       console.error(err);
@@ -204,12 +205,15 @@ export default function RegisterPage() {
     <AuthLayout title={t("Create your farm account")} subtitle={t("Join the platform to manage role-specific dashboards, AI insights, and marketplace operations.")}>
       {!isOtpSent ? (
         <form noValidate className="grid gap-4 rounded-[1.5rem] border border-white/15 bg-white/8 p-6 backdrop-blur-2xl sm:grid-cols-2" onSubmit={handleSendOtp}>
+          {/* Fields marked with * carry the "required" signal now, so the banner only
+              needs to explain the part the form itself cannot show. */}
           <div className="sm:col-span-2 rounded-2xl border border-emerald-400/25 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100">
-            {t('All fields are required. New accounts must be approved by an administrator before you can sign in.')}
+            {t('New accounts must be approved by an administrator before you can sign in.')}
           </div>
           {formError ? <div className="sm:col-span-2"><FormAlert message={formError} /></div> : null}
 
           <AuthField
+            required
             label={t("Name")}
             placeholder={t("Full name")}
             value={name}
@@ -217,6 +221,7 @@ export default function RegisterPage() {
             error={errors.name}
           />
           <AuthField
+            required
             label={t("Email")}
             type="email"
             placeholder={t("you@example.com")}
@@ -225,6 +230,7 @@ export default function RegisterPage() {
             error={errors.email}
           />
           <AuthField
+            required
             label={t("Phone")}
             type="tel"
             inputMode="numeric"
@@ -235,8 +241,13 @@ export default function RegisterPage() {
             error={errors.phone}
           />
           <label className="block">
-            <span className="mb-2 block text-sm font-semibold text-white/80">{t("User Role")}</span>
+            <span className="mb-2 block text-sm font-semibold text-white/80">
+              {t("User Role")}
+              <RequiredMark />
+            </span>
             <select
+              required
+              aria-required="true"
               name="role"
               value={role}
               onChange={e => { setRole(e.target.value); clearError('role'); setFormError(''); }}
@@ -249,6 +260,7 @@ export default function RegisterPage() {
             {errors.role ? <span className="mt-1.5 block text-xs font-semibold text-rose-300">{errors.role}</span> : null}
           </label>
           <AuthField
+            required
             label={t("Password")}
             type="password"
             placeholder={t("••••••••")}
@@ -258,6 +270,7 @@ export default function RegisterPage() {
             error={errors.password}
           />
           <AuthField
+            required
             label={t("Confirm Password")}
             type="password"
             placeholder={t("••••••••")}
@@ -281,6 +294,7 @@ export default function RegisterPage() {
           <p className="text-white/70 text-center text-sm">{t("We've sent a 6-digit OTP to")} {email}</p>
           {formError ? <FormAlert message={formError} /> : null}
           <AuthField
+            required
             label={t("Enter OTP")}
             type="text"
             inputMode="numeric"
@@ -327,12 +341,28 @@ function FormAlert({ message }: { message: string }) {
   );
 }
 
-function AuthField({ label, error, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string }) {
+// Marks a mandatory field. aria-hidden on the glyph plus visually-hidden text keeps
+// screen readers from announcing a bare "asterisk".
+function RequiredMark() {
+  return (
+    <>
+      <span aria-hidden="true" className="ml-0.5 text-rose-300">*</span>
+      <span className="sr-only"> (required)</span>
+    </>
+  );
+}
+
+function AuthField({ label, error, required, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string }) {
   return (
     <label className="block">
-      <span className="mb-2 block text-sm font-semibold text-white/80">{label}</span>
+      <span className="mb-2 block text-sm font-semibold text-white/80">
+        {label}
+        {required ? <RequiredMark /> : null}
+      </span>
       <input
         {...props}
+        required={required}
+        aria-required={required}
         aria-invalid={Boolean(error)}
         className={`farm-input ${error ? '!border-rose-400/70' : ''}`}
       />

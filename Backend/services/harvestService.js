@@ -112,7 +112,7 @@ const findCropMaster = async (cropName) => {
 
 const notifyFarm = async (farmId, type, title, message, priority) => {
     const usersRes = await pool.query(`
-        SELECT owner_id as id FROM farms WHERE id = $1
+        SELECT owner_user_id as id FROM farms WHERE id = $1 AND owner_user_id IS NOT NULL
         UNION
         SELECT user_id as id FROM farm_memberships WHERE farm_id = $1
     `, [farmId]);
@@ -189,7 +189,7 @@ export const calculateHarvestForCrop = async (cropId) => {
                 // Ensure we don't spam notifications if remaining_days hasn't changed from the last run (e.g. multiple runs a day)
                 const message = `${crop.crop_name} in your farm is expected to be harvested in ${remainingDays} days.`;
                 const usersRes = await pool.query(`
-                    SELECT owner_id as id FROM farms WHERE id = $1
+                    SELECT owner_user_id as id FROM farms WHERE id = $1 AND owner_user_id IS NOT NULL
                     UNION
                     SELECT user_id as id FROM farm_memberships WHERE farm_id = $1
                 `, [crop.farm_id]);
@@ -205,7 +205,7 @@ export const calculateHarvestForCrop = async (cropId) => {
             // Overdue notification
             const message = `${crop.crop_name} is overdue for harvest! Please update its status.`;
             const usersRes = await pool.query(`
-                SELECT owner_id as id FROM farms WHERE id = $1
+                SELECT owner_user_id as id FROM farms WHERE id = $1 AND owner_user_id IS NOT NULL
                 UNION
                 SELECT user_id as id FROM farm_memberships WHERE farm_id = $1
             `, [crop.farm_id]);

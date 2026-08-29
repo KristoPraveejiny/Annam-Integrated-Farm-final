@@ -7,7 +7,7 @@ import { AssignTaskModal } from '../../components/tasks/AssignTaskModal';
 import { FiPlus, FiEdit2, FiTrash2, FiSearch, FiDroplet, FiDownload, FiMessageCircle, FiFileText, FiAlertTriangle } from 'react-icons/fi';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { deleteFeedRequirement, getFeedRequirements, upsertFeedRequirement, getFeedLogs, getFeedWeatherAdvice, type FeedRequirement, type FeedLog, type FeedWeatherAdvice } from '../../api/livestock';
+import { deleteFeedRequirement, getFeedRequirements, upsertFeedRequirement, getFeedWeatherAdvice, type FeedRequirement, type FeedWeatherAdvice } from '../../api/livestock';
 import { createLivestockHealthEvent, getLivestockHealthEvents, type LivestockHealthEvent } from '../../api/livestockHealth';
 import html2pdf from 'html2pdf.js';
 import { notifyError, notifySuccess } from '../../utils/notifications';
@@ -22,7 +22,6 @@ export default function FarmManagerLivestockPage() {
   const [groups, setGroups] = useState<any[]>([]);
   const [feedConfigs, setFeedConfigs] = useState<FeedRequirement[]>([]);
   const [healthEvents, setHealthEvents] = useState<LivestockHealthEvent[]>([]);
-  const [feedLogs, setFeedLogs] = useState<FeedLog[]>([]);
   const [feedAdvice, setFeedAdvice] = useState<FeedWeatherAdvice | null>(null);
   const [adviceLoading, setAdviceLoading] = useState(false);
   const [adviceError, setAdviceError] = useState('');
@@ -194,15 +193,6 @@ export default function FarmManagerLivestockPage() {
     }
   };
 
-  const fetchFeedLogs = async () => {
-    try {
-      const data = await getFeedLogs();
-      setFeedLogs(data);
-    } catch (error) {
-      console.error('Failed to fetch feed logs:', error);
-    }
-  };
-
   // The advice depends on today's weather, so it is fetched when the Feed tab is
   // opened rather than on every page load.
   const fetchFeedAdvice = async () => {
@@ -236,7 +226,6 @@ export default function FarmManagerLivestockPage() {
       await fetchLivestockTasks();
       await fetchFarmers();
       await fetchShifts();
-      await fetchFeedLogs();
       setLoading(false);
     };
     loadData();
@@ -433,22 +422,12 @@ export default function FarmManagerLivestockPage() {
       {/* Tab Content */}
       {activeTab === 'overview' && (
         <div className="space-y-6">
-          <div className="grid gap-6 xl:grid-cols-4">
+          <div className="grid gap-6 sm:grid-cols-2">
           <Card title={t("Total Animals")} subtitle={t("All registered livestock")}>
             <p className="text-5xl font-black text-emerald-400 mt-2">{livestock.length}</p>
           </Card>
-          <Card title={t("Sick Animals")} subtitle={t("Needs attention")}>
-            <p className="text-5xl font-black text-rose-500 mt-2">
-              {livestock.filter(l => l.health?.toLowerCase() === 'sick').length}
-            </p>
-          </Card>
-          <Card title={t("Under Treatment")} subtitle={t("Currently receiving care")}>
-            <p className="text-5xl font-black text-amber-500 mt-2">
-              {livestock.filter(l => l.health?.toLowerCase() === 'treatment').length}
-            </p>
-          </Card>
-          <Card title={t("Today's Feed Tasks")} subtitle={t("Pending feed deliveries")}>
-            <p className="text-5xl font-black text-lime-400 mt-2">3</p>
+          <Card title={t("Feed Types")} subtitle={t("Configured feeding requirements")}>
+            <p className="text-5xl font-black text-lime-400 mt-2">{feedConfigs.length}</p>
           </Card>
           </div>
 
@@ -501,29 +480,11 @@ export default function FarmManagerLivestockPage() {
             </div>
           </Card>
 
-          <Card title="Feeding Logs" subtitle="Completed feedings and differences">
-            <div className="space-y-3">
-              {feedLogs.length === 0 ? (
-                <p className="text-sm text-slate-400">No feeding logs yet.</p>
-              ) : feedLogs.slice(0, 6).map((log) => (
-                <div key={log.id} className="rounded-3xl border border-white/10 bg-slate-950/35 p-4">
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-semibold text-white">{log.animalTag || log.livestock_id}</p>
-                      <p className="mt-1 text-xs text-slate-400">{log.feeding_session}</p>
-                    </div>
-                    <span className="rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">{log.status}</span>
-                  </div>
-                  <div className="mt-3 grid gap-2 text-xs text-slate-400 sm:grid-cols-2">
-                    <span>Feed: {log.feed_given}/{log.feed_required}</span>
-                    <span>Water: {log.water_given}/{log.water_required}</span>
-                    <span>Difference: {log.difference_feed} kg</span>
-                    <span>Worker: {log.workerName || '-'}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </Card>
+          {/* The Feeding Logs card was removed: it listed only the six most recent
+              entries and nothing aggregated them, so it added little next to the
+              feed schedules above. Workers still record feedings through
+              completeFeedSchedule, and GET /feed-schedules/logs still serves them,
+              so the history remains available if this is ever surfaced again. */}
           </div>
         </div>
       )}

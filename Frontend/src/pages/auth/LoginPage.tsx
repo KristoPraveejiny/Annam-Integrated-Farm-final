@@ -159,16 +159,18 @@ export default function LoginPage() {
         }
         // A customer sent here mid-purchase (e.g. from a scanned product page)
         // goes back to what they were buying rather than to their dashboard.
+        // replace: true drops /login out of the history stack, so pressing Back
+        // from the dashboard does not return to the sign-in form.
         const returnTo = sessionStorage.getItem('redirectAfterLogin');
         if (returnTo) {
           sessionStorage.removeItem('redirectAfterLogin');
-          navigate(returnTo);
+          navigate(returnTo, { replace: true });
           return;
         }
 
         const role = response.user?.role;
         const dashRole = role?.replace('_', '-') === 'worker' ? 'farmer-worker' : role?.replace('_', '-');
-        navigate(`/dashboard/${dashRole || 'farmer'}`);
+        navigate(`/dashboard/${dashRole || 'farmer'}`, { replace: true });
       } else {
         const message = response.error || t('Login failed');
         setFormError(message);
@@ -205,10 +207,7 @@ export default function LoginPage() {
             onChange={e => { setPassword(e.target.value); clearError('password'); setFormError(''); }}
             error={errors.password}
           />
-          <div className="flex items-center justify-between text-sm">
-            <label className="flex items-center gap-2 text-white/70">
-              <input type="checkbox" className="rounded border-white/30 bg-white/10" /> {t("Remember me")}
-            </label>
+          <div className="flex items-center justify-end text-sm">
             <Link to="/forgot-password" className="font-semibold text-emerald-200">{t("Forgot password?")}</Link>
           </div>
           <Button className="w-full" type="submit" disabled={isLoading}>

@@ -1,26 +1,20 @@
 import { useState, useEffect } from 'react';
 import { Card } from '../../components/ui/Card';
-import { Button } from '../../components/ui/Button';
 import { SectionHeading } from '../../components/ui/SectionHeading';
-import { FiSearch, FiDownload, FiMessageCircle, FiFileText } from 'react-icons/fi';
-import { useNavigate } from 'react-router-dom';
+import { FiSearch, FiDownload } from 'react-icons/fi';
 import { useTranslation } from 'react-i18next';
 
 import { deleteFeedRequirement, getFeedRequirements, type FeedRequirement } from '../../api/livestock';
 import { createLivestockHealthEvent, getLivestockHealthEvents, type LivestockHealthEvent } from '../../api/livestockHealth';
-import html2pdf from 'html2pdf.js';
 
 export default function FarmerLivestockPage() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('overview');
   const [livestock, setLivestock] = useState<any[]>([]);
   const [groups, setGroups] = useState<any[]>([]);
   const [feedConfigs, setFeedConfigs] = useState<FeedRequirement[]>([]);
-  const [feedSchedules, setFeedSchedules] = useState<any[]>([]);
   const [healthEvents, setHealthEvents] = useState<LivestockHealthEvent[]>([]);
   const [loading, setLoading] = useState(true);
-  const [revealedTreatments, setRevealedTreatments] = useState<Record<string, boolean>>({});
   
   const [healthForm, setHealthForm] = useState({
     livestockId: '',
@@ -56,20 +50,6 @@ export default function FarmerLivestockPage() {
     } catch (err) {
       console.error('Failed to fetch livestock:', err);
     }  
-  };
-
-  const handleExportPDF = (record: any) => {
-    const element = document.getElementById(`treatment-review-${record.id}`);
-    if (element) {
-      const opt = {
-        margin:       10,
-        filename:     `treatment_review_${record.animalTag || record.livestockId}.pdf`,
-        image:        { type: 'jpeg' as const, quality: 0.98 },
-        html2canvas:  { scale: 2, useCORS: true },
-        jsPDF:        { unit: 'mm' as const, format: 'a4' as const, orientation: 'portrait' as const }
-      };
-      html2pdf().set(opt).from(element).save();
-    }
   };
 
   const fetchGroups = async () => {
@@ -118,17 +98,6 @@ export default function FarmerLivestockPage() {
     }
   };
 
-  const fetchFeedSchedules = async () => {
-    try {
-      const tokenRaw = localStorage.getItem('token');
-      const token = tokenRaw && tokenRaw.startsWith('"') ? tokenRaw.slice(1, -1) : tokenRaw;
-      const res = await fetch('/api/livestock/feed-schedules', { headers: { Authorization: `Bearer ${token}` } });
-      if (res.ok) setFeedSchedules(await res.json());
-    } catch (error) {
-      console.error('Failed to fetch schedules', error);
-    }
-  };
-
   const fetchHealthEvents = async () => {
     try {
       const data = await getLivestockHealthEvents();
@@ -144,7 +113,6 @@ export default function FarmerLivestockPage() {
       await fetchGroups();
       await fetchLivestock();
       await fetchFeedConfigs();
-      await fetchFeedSchedules();
       await fetchHealthEvents();
       setLoading(false);
     };
@@ -191,7 +159,7 @@ export default function FarmerLivestockPage() {
 
       {/* Tabs */}
       <div className="flex space-x-3 border-b border-white/10 pb-4 overflow-x-auto">
-        {['overview', 'list', 'feed', 'health'].map((tab) => (
+        {['overview', 'list', 'health'].map((tab) => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
@@ -206,8 +174,20 @@ export default function FarmerLivestockPage() {
         ))}
       </div>
 
-      {activeTab === 'feed' && (
+      {/* Feeding lives in the Overview tab rather than one of its own, matching
+          the farm manager's livestock dashboard, so the day's plan sits next to
+          the herd's headline numbers. */}
+      {activeTab === 'overview' && (
         <div className="space-y-6">
+          <div className="grid gap-6 sm:grid-cols-2">
+            <Card title={t("Total Animals")} subtitle={t("All registered livestock")}>
+              <p className="text-5xl font-black text-emerald-400 mt-2">{livestock.length}</p>
+            </Card>
+            <Card title={t("Feed Types")} subtitle={t("Configured feeding requirements")}>
+              <p className="text-5xl font-black text-lime-400 mt-2">{feedConfigs.length}</p>
+            </Card>
+          </div>
+
           <Card title={t("Feed Requirements")} subtitle={t("View feeding requirements added by Farm Manager")}>
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {feedConfigs.map((config) => (
@@ -229,29 +209,10 @@ export default function FarmerLivestockPage() {
             </div>
           </Card>
 
-          <Card title={t("Feeding Schedule")} subtitle={t("Planned feed deliveries")}>
-            <div className="space-y-3">
-              {feedSchedules.length === 0 ? (
-                <p className="text-sm text-slate-400">{t("No feeding schedules yet.")}</p>
-              ) : (
-                feedSchedules.map((schedule) => (
-                  <div key={schedule.id} className="rounded-3xl border border-white/10 bg-slate-950/35 p-4">
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-semibold text-white">{schedule.animalLabel || schedule.animal_id}</p>
-                        <p className="mt-1 text-xs text-slate-400">{schedule.feedType || schedule.feed_type}</p>
-                      </div>
-                      <span className="rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">{schedule.time}</span>
-                    </div>
-                    <div className="mt-3 grid gap-2 text-xs text-slate-400 sm:grid-cols-2">
-                      <span>{t("Feed")}: {schedule.amount}</span>
-                      <span>{t("Water")}: {schedule.water}</span>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </Card>
+          {/* The Feeding Schedule card was removed at the farm's request. The
+              schedules themselves are untouched in feed_schedules, and the 900
+              feed_logs that reference them keep their link, so this can be
+              surfaced again by re-adding the card. */}
         </div>
       )}
 
@@ -324,40 +285,6 @@ export default function FarmerLivestockPage() {
                       <span>{t("Vaccination")}: {record.vaccinationDetails || '-'}</span>
                     </div>
 
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <Button 
-                        onClick={() => navigate('/dashboard/farmer-worker/ai-chat', { state: { livestockSymptoms: record.symptoms, animal: record.animalTag || record.livestockId, imageUrl: record.imageUrl, eventId: record.id } })}
-                        className="bg-indigo-500/20 text-indigo-400 hover:bg-indigo-500/30 text-xs py-1"
-                      >
-                        <FiMessageCircle className="mr-1 inline" /> AI Assist
-                      </Button>
-                      <Button 
-                        onClick={() => setRevealedTreatments(prev => ({ ...prev, [record.id!]: !prev[record.id!] }))}
-                        className="bg-slate-800 text-slate-300 hover:bg-slate-700 text-xs py-1"
-                      >
-                        <FiFileText className="mr-1 inline" /> {revealedTreatments[record.id!] ? "Hide Review" : "Review Treatment"}
-                      </Button>
-                    </div>
-
-                    {revealedTreatments[record.id!] && (
-                      <div id={`treatment-review-${record.id}`} className="mt-3 rounded-xl bg-slate-900/80 p-3 border border-slate-700/50">
-                        <div className="mb-2 flex items-center justify-between text-emerald-400 font-medium text-xs">
-                          <div className="flex items-center gap-2">
-                            <FiFileText /> Treatment Review
-                          </div>
-                          <button 
-                            onClick={() => handleExportPDF(record)} 
-                            className="flex items-center gap-1 text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 px-2 py-1 rounded transition-colors"
-                          >
-                            <FiDownload /> PDF
-                          </button>
-                        </div>
-                        <div className="grid gap-2 text-xs text-slate-300 sm:grid-cols-2">
-                          <span><strong>{t("Diagnosis")}:</strong> {record.diagnosis || '-'}</span>
-                          <span><strong>{t("Treatment")}:</strong> {record.treatment || '-'}</span>
-                        </div>
-                      </div>
-                    )}
                   </div>
                 ))
               )}
@@ -365,27 +292,6 @@ export default function FarmerLivestockPage() {
           </Card>
         </div>
       )}
-      {activeTab === 'overview' && (
-        <div className="grid gap-6 xl:grid-cols-4">
-          <Card title={t("Total Animals")} subtitle={t("All registered livestock")}>
-            <p className="text-5xl font-black text-emerald-400 mt-2">{livestock.length}</p>
-          </Card>
-          <Card title={t("Sick Animals")} subtitle={t("Needs attention")}>
-            <p className="text-5xl font-black text-rose-500 mt-2">
-              {livestock.filter(l => l.health?.toLowerCase() === 'sick').length}
-            </p>
-          </Card>
-          <Card title={t("Under Treatment")} subtitle={t("Currently receiving care")}>
-            <p className="text-5xl font-black text-amber-500 mt-2">
-              {livestock.filter(l => l.health?.toLowerCase() === 'treatment').length}
-            </p>
-          </Card>
-          <Card title={t("Today's Feed Tasks")} subtitle={t("Pending feed deliveries")}>
-            <p className="text-5xl font-black text-lime-400 mt-2">3</p>
-          </Card>
-        </div>
-      )}
-
       {activeTab === 'list' && (
         <Card title={t("Livestock List")} subtitle={t("View all animals across pens")}>
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">

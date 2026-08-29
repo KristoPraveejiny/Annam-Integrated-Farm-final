@@ -1,7 +1,8 @@
 import os
 import json
 import requests
-from datetime import datetime, timezone
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 
 # pyrefly: ignore [missing-import]
 from rest_framework.views import APIView
@@ -23,6 +24,8 @@ GEMINI_API_KEY      = os.getenv('GEMINI_API_KEY', '')
 DEFAULT_CITY        = os.getenv('DEFAULT_CITY', 'Neeliyamodai, Vavuniya, Sri Lanka')
 
 OPENWEATHER_ENDPOINT = 'https://api.openweathermap.org/data/2.5/weather'
+# Free-tier 5 day / 3 hour forecast — same API key as the current-weather call.
+OPENWEATHER_FORECAST_ENDPOINT = 'https://api.openweathermap.org/data/2.5/forecast'
 # Gemini REST endpoint — no SDK needed
 GEMINI_ENDPOINT = (
     'https://generativelanguage.googleapis.com/v1beta/models/'
@@ -61,6 +64,266 @@ def _get_weather_data():
         'icon': w['weather'][0]['icon'],
         'city': DEFAULT_CITY,
         'last_updated': datetime.now(timezone.utc).isoformat(),
+    }
+
+
+# ─── 5-day forecast ───────────────────────────────────────────────────────────
+
+# Agronomic thresholds for the rule engine (dry-zone Northern Sri Lanka).
+SPRAY_WIND_LIMIT = 6.0      # m/s — above this, foliar spray drifts
+HEAVY_RAIN_MM = 10.0        # mm/day
+LIGHT_RAIN_MM = 2.0         # mm/day
+HIGH_RAIN_PROB = 70         # %
+MODERATE_RAIN_PROB = 40     # %
+
+_DAY_LABELS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']
+
+
+def _get_forecast_entries():
+    """Raw 3-hourly entries plus the city's UTC offset, from OpenWeatherMap."""
+    resp = requests.get(
+        OPENWEATHER_FORECAST_ENDPOINT,
+        params={'q': DEFAULT_CITY, 'units': 'metric', 'appid': OPENWEATHER_API_KEY},
+        timeout=10,
+    )
+    resp.raise_for_status()
+    payload = resp.json()
+    return payload['list'], payload['city'].get('timezone', 0), payload['city'].get('name', DEFAULT_CITY)
+
+
+def _summarise_day(entries, local_date):
+    """Collapse a day's 3-hourly entries into the numbers a farmer acts on."""
+    temps = [e['main']['temp'] for e in entries]
+    humidities = [e['main']['humidity'] for e in entries]
+    winds = [e['wind']['speed'] for e in entries]
+    # `pop` is probability of precipitation, 0..1 per 3-hour block.
+    pops = [(e.get('pop') or 0) for e in entries]
+    rain_mm = sum((e.get('rain') or {}).get('3h', 0) or 0 for e in entries)
+
+    # Headline condition = the block nearest local midday, which is what the day
+    # "looks like" to someone working outside, rather than a 3am reading.
+    midday = min(entries, key=lambda e: abs(e['_local'].hour - 12))
+    condition = midday['weather'][0]['main']
+    # If any block is rainy, the day is rainy even when noon happens to be clear.
+    conditions = [e['weather'][0]['main'] for e in entries]
+    if 'Rain' in conditions or 'Thunderstorm' in conditions:
+        condition = 'Thunderstorm' if 'Thunderstorm' in conditions else 'Rain'
+        icon = next(e['weather'][0]['icon'] for e in entries if e['weather'][0]['main'] == condition)
+        description = next(e['weather'][0]['description'] for e in entries if e['weather'][0]['main'] == condition)
+    else:
+        condition = Counter(conditions).most_common(1)[0][0] if conditions else condition
+        icon = midday['weather'][0]['icon']
+        description = midday['weather'][0]['description']
+
+    return {
+        'date': local_date.isoformat(),
+        'label': _DAY_LABELS[local_date.weekday()],
+        'temp_max': round(max(temps), 1),
+        'temp_min': round(min(temps), 1),
+        'temp': round(max(temps), 1),
+        'humidity': round(sum(humidities) / len(humidities)),
+        'wind_speed': round(max(winds), 1),
+        'rain_prob': round(max(pops) * 100),
+        'rain_mm': round(rain_mm, 1),
+        'condition': condition,
+        'description': description,
+        'icon': icon,
+        'hourly': [
+            {
+                'time': e['_local'].strftime('%H:%M'),
+                'temp': round(e['main']['temp'], 1),
+                'condition': e['weather'][0]['main'],
+                'icon': e['weather'][0]['icon'],
+                'rain_prob': round((e.get('pop') or 0) * 100),
+                'rain_mm': round((e.get('rain') or {}).get('3h', 0) or 0, 1),
+                'humidity': e['main']['humidity'],
+                'wind_speed': round(e['wind']['speed'], 1),
+            }
+            for e in entries
+        ],
+    }
+
+
+def _build_forecast_days(limit=5):
+    """5 local days of aggregated forecast, today first."""
+    entries, tz_offset, city_name = _get_forecast_entries()
+    offset = timedelta(seconds=tz_offset)
+
+    grouped = {}
+    for entry in entries:
+        local_dt = datetime.fromtimestamp(entry['dt'], tz=timezone.utc) + offset
+        entry['_local'] = local_dt
+        grouped.setdefault(local_dt.date(), []).append(entry)
+
+    days = [_summarise_day(items, day) for day, items in sorted(grouped.items())]
+    return days[:limit], city_name
+
+
+# ─── Deterministic advisory engine ────────────────────────────────────────────
+#
+# The Gemini call is an optional enrichment, not the source of truth: when the
+# key is missing or rejected it used to fall through to one hardcoded paragraph,
+# so every day showed identical "recommendations" no matter the weather. These
+# rules derive the advice from that day's actual numbers, so the card always
+# reflects real conditions and stays consistent offline.
+
+def _build_advisory(day):
+    """Rule-based agronomic advice for one day's aggregated metrics."""
+    temp_max = day.get('temp_max', day.get('temperature', 0))
+    humidity = day.get('humidity', 0)
+    wind = day.get('wind_speed', 0)
+    rain_prob = day.get('rain_prob', 0)
+    rain_mm = day.get('rain_mm', 0)
+
+    wet = rain_mm >= HEAVY_RAIN_MM or rain_prob >= HIGH_RAIN_PROB
+    damp = rain_mm >= LIGHT_RAIN_MM or rain_prob >= MODERATE_RAIN_PROB
+
+    # --- Irrigation ---
+    if wet:
+        irrigation = (
+            f"Skip irrigation. {rain_mm} mm of rain expected ({rain_prob}% chance) — "
+            "check field drainage instead so water does not pond around roots."
+        )
+    elif damp:
+        irrigation = (
+            f"Hold off on a full cycle — {rain_prob}% chance of rain ({rain_mm} mm). "
+            "Top up only beds that are visibly dry."
+        )
+    elif temp_max >= 35 and humidity < 50:
+        irrigation = (
+            f"Irrigate twice: before 8am and after 5pm. At {temp_max}°C with {humidity}% humidity "
+            "evaporation is high, so midday watering is largely wasted."
+        )
+    elif temp_max >= 32 or humidity < 50:
+        irrigation = (
+            f"Irrigate early morning, before 8am. {temp_max}°C and {humidity}% humidity will "
+            "dry the topsoil quickly through the afternoon."
+        )
+    else:
+        irrigation = (
+            f"Light drip irrigation early morning is enough — {temp_max}°C and {humidity}% humidity "
+            "mean moderate water demand."
+        )
+
+    # --- Fertilizer ---
+    if wet:
+        fertilizer = (
+            f"Do not apply today. {rain_mm} mm of rain ({rain_prob}% chance) will leach granular "
+            "fertilizer past the root zone and wash foliar sprays off the leaf."
+        )
+    elif wind >= SPRAY_WIND_LIMIT:
+        fertilizer = (
+            f"Avoid foliar spraying — wind at {wind} m/s will cause drift. "
+            "Soil-applied granules are fine if you can water them in."
+        )
+    elif temp_max >= 35:
+        fertilizer = (
+            f"Apply in the late evening only. At {temp_max}°C a midday application risks scorching "
+            "leaves and volatilising urea-based nitrogen."
+        )
+    elif damp:
+        fertilizer = (
+            f"Good window. The light moisture expected ({rain_prob}% chance) helps granules dissolve "
+            "into the root zone. Apply early morning."
+        )
+    else:
+        fertilizer = (
+            f"Favourable — wind is {wind} m/s, within safe limits for application. "
+            "Apply early morning and irrigate lightly afterwards."
+        )
+
+    # --- Pest & disease ---
+    if humidity >= 80 and 20 <= temp_max <= 32:
+        pest_disease = (
+            f"High fungal risk: {humidity}% humidity at {temp_max}°C is ideal for leaf spot and blight. "
+            "Scout lower leaves today and consider a preventive fungicide."
+        )
+    elif rain_mm >= HEAVY_RAIN_MM:
+        pest_disease = (
+            "After heavy rain, watch for bacterial wilt and root rot in low-lying beds. "
+            "Clear drainage channels and avoid walking between wet rows."
+        )
+    elif humidity >= 70:
+        pest_disease = (
+            f"Moderate fungal pressure at {humidity}% humidity. Keep canopies open for airflow "
+            "and water at the base rather than over the leaves."
+        )
+    elif temp_max >= 33 and humidity < 50:
+        pest_disease = (
+            f"Hot and dry ({temp_max}°C, {humidity}%) favours thrips, mites and whitefly. "
+            "Check leaf undersides, especially on chilli and brinjal."
+        )
+    else:
+        pest_disease = (
+            "Low disease pressure today. Routine scouting is enough — check a few plants "
+            "per block for early leaf damage."
+        )
+
+    # --- General activities ---
+    if wet:
+        activities = (
+            "Plan indoor work: tool and pump maintenance, drying-shed checks, record keeping. "
+            "Keep machinery off wet soil to avoid compaction."
+        )
+    elif wind >= SPRAY_WIND_LIMIT:
+        activities = (
+            f"Postpone spraying and stake tall crops — {wind} m/s wind can lodge maize and banana. "
+            "Good day for weeding and harvesting."
+        )
+    elif temp_max >= 35:
+        activities = (
+            f"Schedule fieldwork before 10am and after 4pm — {temp_max}°C is a heat-stress risk for workers. "
+            "Ensure shade and drinking water at the field."
+        )
+    else:
+        activities = (
+            "Good conditions for weeding, pruning, harvesting and general maintenance. "
+            "A suitable day for transplanting if beds are prepared."
+        )
+
+    # --- Score: how workable the day is, 0-100 ---
+    score = 100
+    if wet:
+        score -= 35
+    elif damp:
+        score -= 12
+    if temp_max >= 35:
+        score -= 20
+    elif temp_max >= 32:
+        score -= 8
+    if wind >= ALERT_THRESHOLDS['STRONG_WIND']:
+        score -= 25
+    elif wind >= SPRAY_WIND_LIMIT:
+        score -= 10
+    if humidity >= 85:
+        score -= 12
+    score = max(10, min(100, score))
+
+    # --- Alerts ---
+    alerts = []
+    if rain_mm >= ALERT_THRESHOLDS['HEAVY_RAIN'] or rain_prob >= HIGH_RAIN_PROB:
+        alerts.append('Heavy Rain')
+    if wind >= ALERT_THRESHOLDS['STRONG_WIND']:
+        alerts.append('Strong Wind')
+    if temp_max >= ALERT_THRESHOLDS['HIGH_TEMPERATURE']:
+        alerts.append('High Temperature')
+    if rain_mm < LIGHT_RAIN_MM and humidity < 50:
+        alerts.append('Irrigation Reminder')
+
+    explanation = (
+        f"{day.get('description', day.get('condition', 'Mixed conditions'))}, "
+        f"{temp_max}°C with {humidity}% humidity, {rain_prob}% chance of rain "
+        f"({rain_mm} mm) and {wind} m/s wind."
+    )
+
+    return {
+        'explanation': explanation,
+        'irrigation': irrigation,
+        'fertilizer': fertilizer,
+        'pest_disease': pest_disease,
+        'activities': activities,
+        'score': score,
+        'alerts': alerts,
     }
 
 
@@ -184,7 +447,23 @@ Weather in {weather_data['city']}:
 Respond ONLY with the JSON object. No markdown fences, no extra text.
 """
 
-        # 3️⃣ Call Gemini
+        # 3️⃣ Rules first, Gemini as optional enrichment.
+        #
+        # The rule engine is the source of truth so the advice always matches the
+        # actual numbers. Gemini is only allowed to override when it returns a
+        # complete, parseable object — previously a failed call (e.g. a rejected
+        # API key) silently fell through to one hardcoded paragraph, so the
+        # dashboard showed the same "recommendations" in every weather.
+        advisory_json = _build_advisory({
+            'temp_max': weather_data['temperature'],
+            'humidity': weather_data['humidity'],
+            'wind_speed': weather_data['wind_speed'],
+            'rain_mm': weather_data['rain_prob'],
+            'rain_prob': 0,
+            'condition': weather_data['condition'],
+            'description': weather_data['description'],
+        })
+
         try:
             raw_text = _call_gemini(prompt).strip()
             # Strip ```json ... ``` fences if present
@@ -192,36 +471,84 @@ Respond ONLY with the JSON object. No markdown fences, no extra text.
                 raw_text = '\n'.join(raw_text.split('\n')[1:])
                 if raw_text.endswith('```'):
                     raw_text = raw_text[:-3].strip()
-            advisory_json = json.loads(raw_text)
-        except Exception as e:
-            # Safe JSON fallback matching the required schema
-            advisory_json = {
-                "explanation": "Weather conditions in Vavuniya are moderate. Drip irrigation is recommended in the absence of rain.",
-                "irrigation": "Apply light drip irrigation early in the morning.",
-                "fertilizer": "Favorable. Wind speed is within safe limits for application.",
-                "pest_disease": "Monitor crops for signs of fungal spots due to humidity.",
-                "activities": "Focus on weed control and general maintenance.",
-                "score": 75,
-                "alerts": ["Irrigation Reminder"]
-            }
-
-        # 4️⃣ Auto-alerts
-        auto_alerts = []
-        if weather_data['rain_prob'] >= ALERT_THRESHOLDS['HEAVY_RAIN']:
-            auto_alerts.append('Heavy Rain')
-        if weather_data['wind_speed'] >= ALERT_THRESHOLDS['STRONG_WIND']:
-            auto_alerts.append('Strong Wind')
-        if weather_data['temperature'] >= ALERT_THRESHOLDS['HIGH_TEMPERATURE']:
-            auto_alerts.append('High Temperature')
-        if weather_data['rain_prob'] < 2 and weather_data['humidity'] < 50:
-            auto_alerts.append('Irrigation Reminder')
-
-        advisory_json.setdefault('alerts', [])
-        advisory_json['alerts'] = list(set(advisory_json['alerts'] + auto_alerts))
+            candidate = json.loads(raw_text)
+            required = ('irrigation', 'fertilizer', 'pest_disease', 'activities')
+            if isinstance(candidate, dict) and all(candidate.get(k) for k in required):
+                candidate.setdefault('score', advisory_json['score'])
+                candidate.setdefault('alerts', [])
+                # Keep the deterministic alerts — they are threshold-based facts.
+                candidate['alerts'] = sorted(set(list(candidate['alerts']) + advisory_json['alerts']))
+                advisory_json = candidate
+        except Exception:
+            pass  # Keep the rule-based advisory.
 
         return Response({
             'weather': weather_data,
             'advisory': advisory_json,
+        }, status=status.HTTP_200_OK)
+
+
+class WeatherForecastAPIView(APIView):
+    """GET /api/weather-forecast/ — real 5-day forecast, each day with its own advisory.
+
+    Response:
+        {
+          "city": "Vavuniya",
+          "source": "openweathermap" | "fallback",
+          "days": [ { date, label, temp_max, temp_min, condition, icon, humidity,
+                      rain_prob, rain_mm, wind_speed, hourly: [...], advisory: {...} }, ... ]
+        }
+
+    Every day carries its own advisory so selecting a day on the dashboard shows
+    advice for that day rather than for today.
+    """
+
+    def get(self, request, *args, **kwargs):
+        source = 'openweathermap'
+        try:
+            days, city_name = _build_forecast_days(limit=5)
+        except Exception:
+            # Keep the card usable when the forecast API is unreachable: derive a
+            # flat 5 days from current conditions rather than inventing a trend.
+            source = 'fallback'
+            try:
+                current = _get_weather_data()
+            except Exception:
+                current = {
+                    'temperature': 29.5, 'humidity': 65, 'condition': 'Clouds',
+                    'description': 'scattered clouds', 'wind_speed': 3.2,
+                    'rain_prob': 0.0, 'icon': '03d', 'city': DEFAULT_CITY,
+                }
+            city_name = current.get('city', DEFAULT_CITY)
+            today = datetime.now(timezone.utc).date()
+            days = []
+            for offset in range(5):
+                day_date = today + timedelta(days=offset)
+                days.append({
+                    'date': day_date.isoformat(),
+                    'label': _DAY_LABELS[day_date.weekday()],
+                    'temp_max': round(current['temperature'], 1),
+                    'temp_min': round(current['temperature'], 1),
+                    'temp': round(current['temperature'], 1),
+                    'humidity': current['humidity'],
+                    'wind_speed': current['wind_speed'],
+                    'rain_prob': 0,
+                    'rain_mm': round(current.get('rain_prob', 0), 1),
+                    'condition': current['condition'],
+                    'description': current['description'],
+                    'icon': current['icon'],
+                    'hourly': [],
+                    'estimated': True,
+                })
+
+        for day in days:
+            day['advisory'] = _build_advisory(day)
+
+        return Response({
+            'city': city_name,
+            'source': source,
+            'last_updated': datetime.now(timezone.utc).isoformat(),
+            'days': days,
         }, status=status.HTTP_200_OK)
 
 

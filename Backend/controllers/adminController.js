@@ -246,10 +246,12 @@ export const getAdminCrops = async (req, res) => {
 export const getAdminLivestock = async (req, res) => {
   try {
     const result = await pool.query(`
-      SELECT l.*, f.name as farm_name, lg.group_code 
-      FROM livestock_animals l 
-      LEFT JOIN farms f ON l.farm_id = f.id 
-      LEFT JOIN livestock_groups lg ON l.group_id = lg.id 
+      -- species and breed live on the group, not the animal, so they have to be
+      -- selected explicitly; l.* alone left both undefined in the response.
+      SELECT l.*, f.name as farm_name, lg.group_code, lg.species, lg.breed
+      FROM livestock_animals l
+      LEFT JOIN farms f ON l.farm_id = f.id
+      LEFT JOIN livestock_groups lg ON l.group_id = lg.id
       ORDER BY l.created_at DESC
     `);
     res.json(result.rows);

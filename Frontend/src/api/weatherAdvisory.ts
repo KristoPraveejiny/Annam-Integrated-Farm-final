@@ -26,6 +26,8 @@ export interface WeatherAdvisoryResponse {
 }
 
 export const fetchWeatherAdvisory = async (): Promise<WeatherAdvisoryResponse> => {
-  const { data } = await axios.get<WeatherAdvisoryResponse>('/api/weather-advisory/');
+  // '/api' proxies to the Node backend, which has no weather route — Django is
+  // reached through the '/django-api' prefix.
+  const { data } = await axios.get<WeatherAdvisoryResponse>('/django-api/api/weather-advisory/');
   return data;
 };

@@ -138,12 +138,17 @@ export default function AIChatbot() {
     [activeSessionId, sessions],
   );
 
+  // Arriving from "Ask AI Assistant" (or the livestock health history) means a
+  // brand new conversation is about to be opened, so the previous one must not
+  // be restored first — otherwise the old chat renders and then gets replaced.
+  const launchedWithContext = Boolean(stateData?.crop || stateData?.livestockSymptoms);
+
   const loadHistory = async () => {
     setHistoryLoading(true);
     try {
       const history = await fetchChatHistory();
       setSessions(history);
-      if (history.length > 0 && !activeSessionId) {
+      if (history.length > 0 && !activeSessionId && !launchedWithContext) {
         const latestId = history[0].id;
         setActiveSessionId(latestId);
         const msgs = await fetchSessionMessages(latestId);

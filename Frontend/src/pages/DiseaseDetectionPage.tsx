@@ -65,9 +65,8 @@ const SUPPORTED_CROPS = [
   { name: 'Brinjal', emoji: '🍆', diseases: 5 },
   { name: 'Coconut', emoji: '🥥', diseases: 4 },
   { name: 'Paddy', emoji: '🌾', diseases: 7 },
-  { name: 'Corn', emoji: '🌽', diseases: 6 },
   { name: 'Green Chilli', emoji: '🌶', diseases: 5 },
-  { name: 'Ladies Finger', emoji: '🥬', diseases: 4 },
+  { name: 'Banana', emoji: '🍌', diseases: 4 },
   { name: 'Lemon', emoji: '🍋', diseases: 5 },
   { name: 'Turmeric', emoji: '🟡', diseases: 4 },
 ];
@@ -822,7 +821,7 @@ export default function DiseaseDetectionPage() {
                   <div className="flex flex-col items-center pt-4 space-y-3">
                     <p className="text-[#B0BEC5] font-medium text-sm">Not satisfied with this prediction?</p>
                     <button
-                      onClick={() => navigate('/dashboard/farm-manager/ai-chat', { state: { crop: result.crop_name || selectedCrop, predictedDisease: result.disease, confidence: result.confidence, top_3: result.top_3, imageUrl: result.image_url, detectionId: result.detectionId } })}
+                      onClick={() => navigate('/dashboard/farm-manager/ai-chat', { state: { crop: result.crop_name || selectedCrop, predictedDisease: result.disease, confidence: result.confidence, top_3: result.top_3, imageUrl: result.image_url } })}
                       className="px-8 py-4 bg-gradient-to-r from-emerald-600 via-[#00C853] to-emerald-400 hover:from-emerald-500 hover:to-emerald-300 text-[#081C15] font-extrabold text-lg rounded-2xl transition-all shadow-xl tracking-wider uppercase flex items-center gap-3"
                     >
                       <FiMessageSquare size={24} />
@@ -865,7 +864,7 @@ export default function DiseaseDetectionPage() {
             {/* Results Grid */}
             <div className="flex justify-end w-full mb-4">
                <button
-                 onClick={() => navigate('/dashboard/farm-manager/ai-chat', { state: { crop: result.crop_name || selectedCrop, predictedDisease: result.disease, confidence: result.confidence, top_3: result.top_3, imageUrl: result.image_url, detectionId: result.detectionId } })}
+                 onClick={() => navigate('/dashboard/farm-manager/ai-chat', { state: { crop: result.crop_name || selectedCrop, predictedDisease: result.disease, confidence: result.confidence, top_3: result.top_3, imageUrl: result.image_url } })}
                  className="px-6 py-2.5 bg-[#00C853] hover:bg-[#00E676] text-[#081C15] font-extrabold text-sm rounded-xl transition-colors shadow-lg flex items-center gap-2"
                >
                  <FiMessageSquare size={16} />
@@ -873,18 +872,10 @@ export default function DiseaseDetectionPage() {
                </button>
             </div>
 
-            {/* AI Auto Recommendation */}
-            {(aiRecommendation || loadingRecommendation) && (
-              <div className="bg-[#112D2B] border border-emerald-900/50 p-6 rounded-xl shadow-md space-y-4 mb-4">
-                <h3 className="text-sm font-bold text-emerald-400 tracking-wide flex items-center gap-2">
-                  <FiMessageSquare /> AI Treatment Recommendation
-                </h3>
-                <div className="prose prose-invert prose-emerald max-w-none text-sm text-slate-300">
-                  {aiRecommendation}
-                  {loadingRecommendation && <span className="inline-block w-2 h-4 ml-1 bg-emerald-500 animate-pulse" />}
-                </div>
-              </div>
-            )}
+            {/* The raw streamed AI text is no longer shown here — the structured
+                recommendation panel below covers the same ground in a readable form.
+                `aiRecommendation` is still fetched because the PDF export falls back
+                to it when no structured recommendation is available. */}
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               {/* Card 1: Crop */}

@@ -1,11 +1,11 @@
 import { useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
-import { FiAlertTriangle, FiCheckCircle, FiCloud, FiCpu, FiDatabase, FiLayers, FiMapPin, FiShield, FiTrendingUp, FiUsers } from 'react-icons/fi';
+import { FiAlertTriangle, FiCloud, FiCpu, FiDatabase, FiLayers, FiMapPin, FiShield } from 'react-icons/fi';
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Card } from '../../components/ui/Card';
 import { ProgressBar } from '../../components/ui/ProgressBar';
 import { SectionHeading } from '../../components/ui/SectionHeading';
-import { alerts, chartSeries, tasks } from '../../data/mock';
+import { chartSeries } from '../../data/mock';
 import { useTranslation } from 'react-i18next';
 
 type DashboardInfo = {
@@ -262,114 +262,94 @@ function FarmManagerBlocks({ overview }: { overview: OverviewStats }) {
 }
 
 function WorkerBlocks() {
-  const [livestock, setLivestock] = useState<any[]>([]);
-  const [groups, setGroups] = useState<any[]>([]);
-
-  const fetchLivestock = async () => {
-    try {
-      const tokenRaw = localStorage.getItem('token');
-      const token = tokenRaw && tokenRaw.startsWith('"') ? tokenRaw.slice(1, -1) : tokenRaw;
-      const response = await fetch('/api/livestock', {
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-      });
-      if (!response.ok) {
-        throw new Error('Failed to fetch livestock');
-      }
-      const data = await response.json();
-      setLivestock(data);
-    } catch (error) {
-      console.error(error);
-    }
-  };
-
-  const fetchGroups = async () => {
-    try {
-      const tokenRaw = localStorage.getItem('token');
-      const token = tokenRaw && tokenRaw.startsWith('"') ? tokenRaw.slice(1, -1) : tokenRaw;
-      const response = await fetch('/api/livestock/groups', {
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-      });
-      if (!response.ok) {
-        throw new Error('Failed to fetch groups');
-      }
-      const data = await response.json();
-      setGroups(data);
-    } catch (error) {
-      console.error(error);
-    }
-  };
+  const [livestockTotal, setLivestockTotal] = useState<number | null>(null);
+  const [cropTotal, setCropTotal] = useState<number | null>(null);
+  const [forecast, setForecast] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetchLivestock();
-    fetchGroups();
+    const tokenRaw = localStorage.getItem('token');
+    const token = tokenRaw && tokenRaw.startsWith('"') ? tokenRaw.slice(1, -1) : tokenRaw;
+    const auth = { Authorization: `Bearer ${token}` };
+
+    const load = async () => {
+      const readJson = async (url: string, init?: RequestInit) => {
+        const res = await fetch(url, init);
+        if (!res.ok) throw new Error(`${url} -> ${res.status}`);
+        return res.json();
+      };
+
+      // Settled rather than all: one failing panel should not blank the others.
+      const [livestockRes, cropsRes, forecastRes] = await Promise.allSettled([
+        readJson('/api/livestock', { headers: auth }),
+        readJson('/api/crops', { headers: auth }),
+        readJson('/django-api/api/weather-forecast/'),
+      ]);
+
+      if (livestockRes.status === 'fulfilled' && Array.isArray(livestockRes.value)) {
+        setLivestockTotal(livestockRes.value.length);
+      }
+      if (cropsRes.status === 'fulfilled' && Array.isArray(cropsRes.value)) {
+        setCropTotal(cropsRes.value.length);
+      }
+      if (forecastRes.status === 'fulfilled' && Array.isArray(forecastRes.value?.days)) {
+        setForecast(forecastRes.value.days);
+      }
+      setLoading(false);
+    };
+
+    void load();
   }, []);
 
-  const getGroupName = (penId: any) => {
-    if (!penId) return 'Unknown';
-    const group = groups.find((g: any) => g.id === penId || g.group_code === penId);
-    return group ? group.name || group.group_code : 'Unknown';
-  };
-
   return (
-    <div className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
-      <Card title="Daily Tasks" subtitle="Mobile-friendly task management">
-        <div className="space-y-4">
-          {tasks.slice(0, 3).map((task) => (
-            <div key={task.title} className="rounded-3xl border border-slate-100 p-4">
-              <div className="flex items-center justify-between text-sm">
-                <p className="font-semibold text-slate-900">{task.title}</p>
-                <span className="text-slate-500">{task.assignee}</span>
-              </div>
-              <div className="mt-3"><ProgressBar value={task.progress} /></div>
-            </div>
-          ))}
-        </div>
-      </Card>
-      <div className="grid gap-6">
-        <Card title="Attendance Marking" subtitle="Daily check-in status">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <MiniMetric label="Checked in" value="42" icon={<FiCheckCircle />} />
-            <MiniMetric label="Absent" value="5" icon={<FiUsers />} />
-            <MiniMetric label="Late" value="3" icon={<FiAlertTriangle />} />
-            <MiniMetric label="Weather" value="Clear" icon={<FiCloud />} />
-          </div>
-        </Card>
-        <Card title="Livestock Overview" subtitle="All livestock details (read‑only)">
-          <div className="w-full overflow-x-auto">
-            <table className="w-full table-auto border-collapse">
-              <thead className="bg-slate-200 text-left">
-                <tr>
-                  <th className="px-4 py-2">Tag</th>
-                  <th className="px-4 py-2">Group</th>
-                  <th className="px-4 py-2">Age</th>
-                  <th className="px-4 py-2">Gender</th>
-                  <th className="px-4 py-2">Health</th>
-                  <th className="px-4 py-2">Created At</th>
-                  <th className="px-4 py-2">Updated At</th>
-                </tr>
-              </thead>
-              <tbody className="bg-white">
-                {livestock.map((l: any) => (
-                  <tr key={l.id} className="border-b border-slate-200">
-                    <td className="px-4 py-2">{l.tag}</td>
-                    <td className="px-4 py-2">{getGroupName(l.pen)}</td>
-                    <td className="px-4 py-2">{l.age}</td>
-                    <td className="px-4 py-2">{l.gender}</td>
-                    <td className="px-4 py-2">{l.health_status}</td>
-                    <td className="px-4 py-2 text-sm text-slate-500">
-                      {l.createdAt ? new Date(l.createdAt).toLocaleDateString() : ''}
-                    </td>
-                    <td className="px-4 py-2 text-sm text-slate-500">
-                      {l.updatedAt ? new Date(l.updatedAt).toLocaleDateString() : ''}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+    <div className="grid gap-6">
+      <div className="grid gap-6 sm:grid-cols-2">
+        <Card title="Livestock Overview" subtitle="Animals registered on the farm">
+          <p className="text-5xl font-black tabular-nums text-white">
+            {loading ? '—' : formatCount(livestockTotal ?? 0)}
+          </p>
+          <p className="mt-2 text-sm text-white/60">Total animals</p>
         </Card>
 
+        <Card title="Crop Overview" subtitle="Crop cycles recorded on the farm">
+          <p className="text-5xl font-black tabular-nums text-white">
+            {loading ? '—' : formatCount(cropTotal ?? 0)}
+          </p>
+          <p className="mt-2 text-sm text-white/60">Total crop cycles</p>
+        </Card>
       </div>
+
+      <Card title="Weather Forecast" subtitle="Next five days at the farm">
+        {forecast.length === 0 ? (
+          <p className="text-sm text-white/60">
+            {loading ? 'Loading forecast…' : 'Forecast is unavailable right now.'}
+          </p>
+        ) : (
+          <div className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-1">
+            {forecast.map((day: any, index: number) => (
+              <div
+                key={day.date}
+                className="flex min-w-[6.5rem] flex-1 flex-col items-center gap-1 rounded-3xl bg-slate-50 p-3 text-center"
+              >
+                <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                  {index === 0 ? 'Today' : day.label}
+                </span>
+                <img
+                  src={`https://openweathermap.org/img/wn/${day.icon}@2x.png`}
+                  alt=""
+                  aria-hidden="true"
+                  className="h-10 w-10"
+                />
+                <span className="text-sm font-bold tabular-nums text-slate-900">
+                  {Math.round(day.temp_max)}°
+                  <span className="ml-1 font-medium text-slate-400">{Math.round(day.temp_min)}°</span>
+                </span>
+                <span className="text-[11px] tabular-nums text-sky-600">{day.rain_prob}% rain</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
     </div>
   );
 }

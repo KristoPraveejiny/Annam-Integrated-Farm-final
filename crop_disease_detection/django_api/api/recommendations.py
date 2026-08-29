@@ -403,6 +403,43 @@ DISEASE_RECOMMENDATIONS = {
         "disease": "Paddyfield (Healthy)",
         "recommendation": "No disease detected. Maintain uniform water levels in the field, control weeds, and ensure proper nitrogen-potassium fertilizer balance.",
     },
+
+    # ── BANANA ─────────────────────────────────────────────────────────────────
+    # Four leaf classes, matching models/banana_class_names.json.
+    "banana_sigatoka": {
+        "disease": "Banana Sigatoka Leaf Spot",
+        "recommendation": (
+            "1. Cut and remove leaves with more than one-third of the blade streaked, and bury or burn them off-site.\n"
+            "2. Desucker to no more than 3 pseudostems per mat so air moves through the canopy and leaves dry faster.\n"
+            "3. Improve drainage between rows — standing water keeps humidity high and spreads spores.\n"
+            "4. Spray a protectant fungicide (Mancozeb or copper oxychloride) on a 14-day cycle through wet weather, alternating with a systemic (Propiconazole) to avoid resistance.\n"
+            "5. Keep leaf trash out of the mat and maintain potassium levels — deficient plants defoliate much faster."
+        ),
+    },
+    "banana_cordana": {
+        "disease": "Banana Cordana Leaf Spot",
+        "recommendation": (
+            "1. Remove and destroy affected leaves; the fungus survives on dead leaf tissue left in the field.\n"
+            "2. Avoid overhead irrigation — water the base of the mat so leaves stay dry.\n"
+            "3. Widen spacing or desucker to cut humidity inside the canopy.\n"
+            "4. Apply a copper-based or Mancozeb fungicide if lesions with pale centres and dark margins are spreading up the plant.\n"
+            "5. Damage is usually cosmetic on vigorous plants — correct nutrition before reaching for repeated sprays."
+        ),
+    },
+    "banana_pestalotiopsis": {
+        "disease": "Banana Pestalotiopsis Leaf Blight",
+        "recommendation": (
+            "1. Prune out blighted leaves and remove crop debris; this fungus enters through wounds and old tissue.\n"
+            "2. Handle plants carefully during desuckering and harvest — every tear is an entry point.\n"
+            "3. Disinfect cutting tools between mats with 70% alcohol or a bleach solution.\n"
+            "4. Spray Carbendazim or a copper fungicide on affected blocks, repeating after 10-14 days in wet weather.\n"
+            "5. Keep plants unstressed: steady moisture and balanced potassium reduce susceptibility."
+        ),
+    },
+    "banana_healthy": {
+        "disease": "Banana (Healthy)",
+        "recommendation": "No disease detected. Keep desuckering to 3 pseudostems per mat, mulch to hold soil moisture, maintain a high-potassium feed, and remove old leaves before they fall and rot at the base.",
+    },
 }
 
 

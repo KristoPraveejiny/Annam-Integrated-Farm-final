@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { ToastContainer } from 'react-toastify';
 import { publicNavItems, roleDashboards } from './data/mock';
+import { PublicOnlyRoute } from './components/auth/PublicOnlyRoute';
 import AIAdvisoryPage from './pages/AIAdvisoryPage';
 import DashboardPage from './pages/dashboards/DashboardPage';
 import FarmManagerDashboard from './pages/dashboards/FarmManagerDashboard';
@@ -58,7 +59,6 @@ import FarmManagerManagementPage from './pages/dashboards/superadmin/FarmManager
 import FarmerManagementPage from './pages/dashboards/superadmin/FarmerManagementPage';
 import CropMonitoringPage from './pages/dashboards/superadmin/CropMonitoringPage';
 import LivestockMonitoringPage from './pages/dashboards/superadmin/LivestockMonitoringPage';
-import AIAdvisoryMonitoringPage from './pages/dashboards/superadmin/AIAdvisoryMonitoringPage';
 import DiseaseDetectionMonitoringPage from './pages/dashboards/superadmin/DiseaseDetectionMonitoringPage';
 import TaskAttendanceMonitoringPage from './pages/dashboards/superadmin/TaskAttendanceMonitoringPage';
 import SalaryPaymentMonitoringPage from './pages/dashboards/superadmin/SalaryPaymentMonitoringPage';
@@ -67,7 +67,6 @@ import NotificationManagementPage from './pages/dashboards/superadmin/Notificati
 import FeedbackManagementPage from './pages/dashboards/superadmin/FeedbackManagementPage';
 import ContactInquiriesPage from './pages/dashboards/superadmin/ContactInquiriesPage';
 import SystemSettingsPage from './pages/dashboards/superadmin/SystemSettingsPage';
-import AuditLogsPage from './pages/dashboards/superadmin/AuditLogsPage';
 
 import FarmerProductsPage from './pages/marketplace/FarmerProductsPage';
 import ProductApprovalPage from './pages/marketplace/ProductApprovalPage';
@@ -89,10 +88,12 @@ export default function App() {
       />
       <Routes>
         <Route path="/" element={<LandingPage />} />
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/register" element={<RegisterPage />} />
-      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-      <Route path="/otp-verification" element={<OtpVerificationPage />} />
+      {/* Sign-in flow: already-authenticated visitors are sent to their dashboard,
+          so the Back button cannot walk out of the app onto a login form. */}
+      <Route path="/login" element={<PublicOnlyRoute><LoginPage /></PublicOnlyRoute>} />
+      <Route path="/register" element={<PublicOnlyRoute><RegisterPage /></PublicOnlyRoute>} />
+      <Route path="/forgot-password" element={<PublicOnlyRoute><ForgotPasswordPage /></PublicOnlyRoute>} />
+      <Route path="/otp-verification" element={<PublicOnlyRoute><OtpVerificationPage /></PublicOnlyRoute>} />
       <Route path="/marketplace" element={<MarketplacePage />} />
       {/* Public product page - where a scanned product QR code lands. */}
       <Route path="/product/:id" element={<ProductDetailPage />} />
@@ -137,11 +138,6 @@ export default function App() {
       <Route path="/dashboard/super-admin/livestock" element={
         <AppShell role="super-admin" items={publicNavItems['super-admin']}>
           <LivestockMonitoringPage />
-        </AppShell>
-      } />
-      <Route path="/dashboard/super-admin/ai-advisory" element={
-        <AppShell role="super-admin" items={publicNavItems['super-admin']}>
-          <AIAdvisoryMonitoringPage />
         </AppShell>
       } />
       <Route path="/dashboard/super-admin/disease-detection" element={
@@ -202,11 +198,6 @@ export default function App() {
       <Route path="/dashboard/super-admin/settings" element={
         <AppShell role="super-admin" items={publicNavItems['super-admin']}>
           <SystemSettingsPage />
-        </AppShell>
-      } />
-      <Route path="/dashboard/super-admin/audit-logs" element={
-        <AppShell role="super-admin" items={publicNavItems['super-admin']}>
-          <AuditLogsPage />
         </AppShell>
       } />
       {/* Farm Manager subpages */}

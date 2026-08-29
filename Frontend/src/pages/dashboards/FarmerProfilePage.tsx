@@ -149,7 +149,7 @@ export default function FarmerProfilePage() {
             <p className="text-emerald-400 font-semibold text-sm tracking-widest uppercase mt-1">{t(user.role ? user.role.replace('_', ' ') : 'Worker')}</p>
             <p className="text-slate-300 text-sm mt-2 flex items-center gap-2"><FiMail className="text-slate-400"/> {user.email || ''}</p>
             <p className="text-slate-400 text-sm mt-3 flex items-center justify-center gap-2">
-               <FiMapPin /> {t("Assigned to: Block A & B")}
+               <FiMapPin aria-hidden="true" /> {t("Farm worker account")}
             </p>
           </div>
         </Card>
@@ -167,7 +167,9 @@ export default function FarmerProfilePage() {
                 <label className="block">
                   <span className="mb-2 block text-sm font-semibold text-white/80">{t("Full Name")}</span>
                   <div className="relative">
-                     <FiUser className="absolute left-4 top-3.5 text-slate-400" />
+                     <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4 text-white/45">
+                       <FiUser aria-hidden="true" />
+                     </span>
                      <input
                        type="text"
                        className="farm-input w-full pl-11"
@@ -179,7 +181,9 @@ export default function FarmerProfilePage() {
                 <label className="block">
                   <span className="mb-2 block text-sm font-semibold text-white/80">{t("Phone Number")}</span>
                   <div className="relative">
-                     <FiPhone className="absolute left-4 top-3.5 text-slate-400" />
+                     <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4 text-white/45">
+                       <FiPhone aria-hidden="true" />
+                     </span>
                      <input
                        type="tel"
                        className="farm-input w-full pl-11"
@@ -191,7 +195,9 @@ export default function FarmerProfilePage() {
                 <label className="block md:col-span-2">
                   <span className="mb-2 block text-sm font-semibold text-white/80">{t("Email Address")}</span>
                   <div className="relative">
-                     <FiMail className="absolute left-4 top-3.5 text-slate-400" />
+                     <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4 text-white/45">
+                       <FiMail aria-hidden="true" />
+                     </span>
                      <input
                        type="email"
                        className="farm-input w-full pl-11"
@@ -219,7 +225,9 @@ export default function FarmerProfilePage() {
                <label className="block">
                  <span className="mb-2 block text-sm font-semibold text-white/80">{t("Current Password")}</span>
                  <div className="relative">
-                    <FiShield className="absolute left-4 top-3.5 text-slate-400" />
+                    <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4 text-white/45">
+                       <FiShield aria-hidden="true" />
+                     </span>
                     <input
                       type="password"
                       autoComplete="current-password"
@@ -234,7 +242,9 @@ export default function FarmerProfilePage() {
                  <label className="block">
                    <span className="mb-2 block text-sm font-semibold text-white/80">{t("New Password")}</span>
                    <div className="relative">
-                      <FiShield className="absolute left-4 top-3.5 text-slate-400" />
+                      <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4 text-white/45">
+                       <FiShield aria-hidden="true" />
+                     </span>
                       <input
                         type="password"
                         autoComplete="new-password"
@@ -248,7 +258,9 @@ export default function FarmerProfilePage() {
                  <label className="block">
                    <span className="mb-2 block text-sm font-semibold text-white/80">{t("Confirm New Password")}</span>
                    <div className="relative">
-                      <FiShield className="absolute left-4 top-3.5 text-slate-400" />
+                      <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4 text-white/45">
+                       <FiShield aria-hidden="true" />
+                     </span>
                       <input
                         type="password"
                         autoComplete="new-password"

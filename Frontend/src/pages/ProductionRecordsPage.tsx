@@ -31,6 +31,22 @@ type Totals = {
   livestock_records: number;
 };
 
+type Source = 'all' | 'crop' | 'livestock';
+
+// One place defining each view, so the tab bar, the table heading, the empty
+// state and the CSV filename can never drift out of step.
+const VIEWS: { key: Source; tab: string; title: string; subtitle: string; empty: string; file: string }[] = [
+  { key: 'all', tab: 'All records', title: 'All records',
+    subtitle: 'Crop harvests and livestock production together, newest first',
+    empty: 'No records match this filter.', file: 'production-records' },
+  { key: 'crop', tab: 'Crop', title: 'Crop harvests',
+    subtitle: 'Harvest records only, newest first',
+    empty: 'No crop harvests match this filter.', file: 'crop-harvests' },
+  { key: 'livestock', tab: 'Livestock', title: 'Livestock production',
+    subtitle: 'Milk, eggs and meat collections only, newest first',
+    empty: 'No livestock production matches this filter.', file: 'livestock-production' },
+];
+
 const money = (value: number | null | undefined) =>
   `Rs. ${Number(value || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -47,10 +63,12 @@ export default function ProductionRecordsPage({ scope = 'manager' }: { scope?: '
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const [source, setSource] = useState<'all' | 'crop' | 'livestock'>('all');
+  const [source, setSource] = useState<Source>('all');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [search, setSearch] = useState('');
+
+  const view = VIEWS.find((v) => v.key === source) ?? VIEWS[0];
 
   useEffect(() => {
     fetchRecords();
@@ -103,7 +121,7 @@ export default function ProductionRecordsPage({ scope = 'manager' }: { scope?: '
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `production-records-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `${view.file}-${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
     URL.revokeObjectURL(link.href);
   };
@@ -117,17 +135,34 @@ export default function ProductionRecordsPage({ scope = 'manager' }: { scope?: '
         tone="light"
       />
 
+      {/* Source is a tab bar rather than a dropdown: it is the primary way of
+          reading this page, so it belongs above the figures it changes. Every
+          number below - totals, quantities by unit, the table - is recalculated
+          by the server for the selected source. */}
+      <div role="tablist" aria-label="Record source"
+        className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-1.5">
+        {VIEWS.map((v) => {
+          const active = v.key === source;
+          return (
+            <button
+              key={v.key}
+              role="tab"
+              aria-selected={active}
+              onClick={() => setSource(v.key)}
+              className={`rounded-xl px-5 py-2.5 text-sm font-semibold transition-colors ${
+                active
+                  ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-200'
+                  : 'text-slate-500 hover:bg-white/70 hover:text-slate-700'
+              }`}
+            >
+              {v.tab}
+            </button>
+          );
+        })}
+      </div>
+
       <Card title="Filter" subtitle="Narrow the records shown below">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          <label className="space-y-2">
-            <span className="text-sm font-semibold text-slate-500">Source</span>
-            <select value={source} onChange={(e) => setSource(e.target.value as any)}
-              className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-slate-900 outline-none focus:border-emerald-500">
-              <option value="all">All records</option>
-              <option value="crop">Crop harvests</option>
-              <option value="livestock">Livestock production</option>
-            </select>
-          </label>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <label className="space-y-2">
             <span className="text-sm font-semibold text-slate-500">From</span>
             <input type="date" value={from} onChange={(e) => setFrom(e.target.value)}
@@ -144,7 +179,8 @@ export default function ProductionRecordsPage({ scope = 'manager' }: { scope?: '
               className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-slate-900 outline-none focus:border-emerald-500" />
           </label>
           <div className="flex items-end gap-2">
-            <button onClick={() => { setSource('all'); setFrom(''); setTo(''); setSearch(''); }}
+            {/* Leaves the selected tab alone — that is navigation, not a filter. */}
+            <button onClick={() => { setFrom(''); setTo(''); setSearch(''); }}
               className="rounded-2xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50">
               Reset
             </button>
@@ -159,7 +195,13 @@ export default function ProductionRecordsPage({ scope = 'manager' }: { scope?: '
       {error && <Card><p className="text-rose-600">{error}</p></Card>}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Total records" value={String(totals?.records ?? 0)} hint={`${totals?.crop_records ?? 0} crop · ${totals?.livestock_records ?? 0} livestock`} />
+        <Stat
+          label="Total records"
+          value={String(totals?.records ?? 0)}
+          hint={source === 'all'
+            ? `${totals?.crop_records ?? 0} crop · ${totals?.livestock_records ?? 0} livestock`
+            : `${view.title.toLowerCase()} only`}
+        />
         <Stat label="Gross value" value={money(totals?.value)} hint="harvest + production value" />
         <Stat label="Expenses" value={money(totals?.expenses)} hint="recorded against harvests" tone="text-rose-600" />
         <Stat label="Net" value={money(totals?.net)} tone={(totals?.net ?? 0) >= 0 ? 'text-emerald-600' : 'text-rose-600'} />
@@ -178,18 +220,19 @@ export default function ProductionRecordsPage({ scope = 'manager' }: { scope?: '
         </Card>
       )}
 
-      <Card title="All records" subtitle="Newest first, including imported history">
+      <Card title={view.title} subtitle={view.subtitle}>
         {loading ? (
           <p className="text-slate-500">Loading records...</p>
         ) : visible.length === 0 ? (
-          <p className="text-slate-500">No records match this filter.</p>
+          <p className="text-slate-500">{view.empty}</p>
         ) : (
           <div className="overflow-x-auto rounded-2xl border border-slate-100">
             <table className="min-w-full text-left text-sm">
               <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Date</th>
-                  <th className="px-4 py-3">Type</th>
+                  {/* The Type badge only tells you something when both kinds are mixed. */}
+                  {source === 'all' && <th className="px-4 py-3">Type</th>}
                   <th className="px-4 py-3">Item</th>
                   <th className="px-4 py-3">Location</th>
                   {scope === 'admin' && <th className="px-4 py-3">Farm</th>}
@@ -203,13 +246,15 @@ export default function ProductionRecordsPage({ scope = 'manager' }: { scope?: '
                 {visible.map((row) => (
                   <tr key={`${row.source}-${row.id}`} className="hover:bg-slate-50/60">
                     <td className="px-4 py-3 text-slate-600">{formatDate(row.record_date)}</td>
-                    <td className="px-4 py-3">
-                      <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide ${
-                        row.source === 'crop' ? 'bg-emerald-100 text-emerald-800' : 'bg-violet-100 text-violet-800'
-                      }`}>
-                        {row.source}
-                      </span>
-                    </td>
+                    {source === 'all' && (
+                      <td className="px-4 py-3">
+                        <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide ${
+                          row.source === 'crop' ? 'bg-emerald-100 text-emerald-800' : 'bg-violet-100 text-violet-800'
+                        }`}>
+                          {row.source}
+                        </span>
+                      </td>
+                    )}
                     <td className="px-4 py-3">
                       <p className="font-semibold text-slate-900">
                         {row.item}

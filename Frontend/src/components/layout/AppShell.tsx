@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { FiBell, FiMenu, FiSearch, FiGlobe, FiChevronDown } from 'react-icons/fi';
 import UserProfile from './UserProfile';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { NavLink, Navigate, useNavigate } from 'react-router-dom';
+import { isLoggedIn } from '../../utils/auth';
 import { useTranslation } from 'react-i18next';
 import { dashboardBadges } from '../../data/mock';
 import { Button } from '../ui/Button';
@@ -79,7 +80,8 @@ export function AppShell({ role, items, children }: AppShellProps) {
   useEffect(() => {
     const fetchWeather = async () => {
       try {
-        const response = await fetch('http://127.0.0.1:8000/api/weather-advisory/');
+        // Via the Vite '/django-api' proxy, so this also works from a phone on the LAN.
+        const response = await fetch('/django-api/api/weather-advisory/');
         if (response.ok) {
           const data = await response.json();
           if (data?.weather?.temperature !== undefined) {
@@ -120,6 +122,19 @@ export function AppShell({ role, items, children }: AppShellProps) {
       setShowSearchResults(true);
     }
   };
+
+  // Auth gate for every dashboard route. Each one renders through this shell, so
+  // guarding here covers them all (including any added later) instead of wrapping
+  // ~100 route elements individually. The guest dashboard is a public preview and
+  // is exempt.
+  //
+  // This must sit after every hook above — an early return before them would
+  // break the rules of hooks. Returning <Navigate> here means the dashboard page
+  // never mounts, so a signed-out visitor cannot see it by typing the URL, and
+  // pressing Back after logout lands on /login rather than a stale dashboard.
+  if (role !== 'guest' && !isLoggedIn()) {
+    return <Navigate to="/login" replace />;
+  }
 
   return (
     // `dark-surface` marks everything inside the dashboard shell as sitting on a

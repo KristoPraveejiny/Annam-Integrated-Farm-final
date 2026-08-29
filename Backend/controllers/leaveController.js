@@ -13,7 +13,7 @@ const notifyUsers = async (userIds, farmId, type, title, message, priority = 'No
 
 const managersOfFarm = async (farmId) => {
   const res = await pool.query(
-    `SELECT owner_id AS id FROM farms WHERE id = $1
+    `SELECT owner_user_id AS id FROM farms WHERE id = $1 AND owner_user_id IS NOT NULL
      UNION
      SELECT fm.user_id AS id
        FROM farm_memberships fm
@@ -61,17 +61,24 @@ export async function createLeaveRequest(req, res) {
       [farmId, userId, startDate, endDate, String(reason).trim()]
     );
 
-    const worker = await pool.query('SELECT full_name FROM app_users WHERE id = $1', [userId]);
-    const workerName = worker.rows[0]?.full_name || 'A worker';
-    const managers = await managersOfFarm(farmId);
-    await notifyUsers(
-      managers,
-      farmId,
-      'leave_request',
-      'New Leave Request',
-      `${workerName} requested leave from ${startDate} to ${endDate}.`,
-      'Normal'
-    );
+    // The request is already saved, so notifying the managers must not be able to
+    // fail the call — a notification problem would otherwise tell the worker their
+    // leave was not submitted while the row sits in the manager's queue.
+    try {
+      const worker = await pool.query('SELECT full_name FROM app_users WHERE id = $1', [userId]);
+      const workerName = worker.rows[0]?.full_name || 'A worker';
+      const managers = await managersOfFarm(farmId);
+      await notifyUsers(
+        managers,
+        farmId,
+        'leave_request',
+        'New Leave Request',
+        `${workerName} requested leave from ${startDate} to ${endDate}.`,
+        'Normal'
+      );
+    } catch (notifyErr) {
+      console.error('Leave request saved, but notifying managers failed:', notifyErr);
+    }
 
     res.status(201).json(result.rows[0]);
   } catch (err) {

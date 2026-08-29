@@ -43,20 +43,27 @@ body {
   pointer-events: none;
 }
 
-.glass-panel {
-  @apply border border-white/20 bg-white/[0.08] backdrop-blur-2xl shadow-[0_20px_60px_rgba(2,6,23,0.25)] shadow-soft;
-}
+/* These live in the components layer so a utility written alongside them still
+   wins. Defined outside a layer they would be emitted after `@tailwind
+   utilities` and, having equal specificity, would silently beat it — which is
+   how `farm-input pl-11` used to keep its 1rem padding and let the leading icon
+   sit on top of the text. */
+@layer components {
+  .glass-panel {
+    @apply border border-white/20 bg-white/[0.08] backdrop-blur-2xl shadow-[0_20px_60px_rgba(2,6,23,0.25)] shadow-soft;
+  }
 
-.farm-card {
-  @apply rounded-[1.75rem] border border-white/15 bg-white/[0.08] backdrop-blur-2xl shadow-[0_18px_55px_rgba(2,6,23,0.18)] transition duration-300 hover:-translate-y-1 hover:border-white/25 hover:bg-white/[0.12] hover:shadow-[0_20px_70px_rgba(16,185,129,0.14)];
-}
+  .farm-card {
+    @apply rounded-[1.75rem] border border-white/15 bg-white/[0.08] backdrop-blur-2xl shadow-[0_18px_55px_rgba(2,6,23,0.18)] transition duration-300 hover:-translate-y-1 hover:border-white/25 hover:bg-white/[0.12] hover:shadow-[0_20px_70px_rgba(16,185,129,0.14)];
+  }
 
-.farm-input {
-  @apply w-full rounded-2xl border border-white/15 bg-white/10 px-4 py-3 text-sm text-white/90 outline-none backdrop-blur-2xl transition placeholder:text-white/45 focus:border-emerald-400 focus:bg-white/[0.14] focus:ring-2 focus:ring-emerald-400/20;
-}
+  .farm-input {
+    @apply w-full rounded-2xl border border-white/15 bg-white/10 px-4 py-3 text-sm text-white/90 outline-none backdrop-blur-2xl transition placeholder:text-white/45 focus:border-emerald-400 focus:bg-white/[0.14] focus:ring-2 focus:ring-emerald-400/20;
+  }
 
-.farm-input option {
-  @apply bg-slate-900 text-white/90;
+  .farm-input option {
+    @apply bg-slate-900 text-white/90;
+  }
 }
 
 .thin-scrollbar {

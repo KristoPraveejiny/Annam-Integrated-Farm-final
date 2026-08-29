@@ -32,10 +32,13 @@ export default function LeaveManagementPage() {
   const [managerNotes, setManagerNotes] = useState('');
   const [working, setWorking] = useState(false);
 
-  const load = async (status = filter) => {
+  // Always load every request and filter in the browser. Asking the server for
+  // one status left the summary cards counting only that status, so the two
+  // tabs you were not on always read 0. It also makes switching tabs instant.
+  const load = async () => {
     setLoading(true);
     try {
-      setRequests(await fetchFarmLeaveRequests(status));
+      setRequests(await fetchFarmLeaveRequests('all'));
     } catch (err) {
       console.error('Failed to load leave requests', err);
       notifyError('Could not load leave requests.');
@@ -45,15 +48,20 @@ export default function LeaveManagementPage() {
   };
 
   useEffect(() => {
-    load(filter);
+    load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filter]);
+  }, []);
 
   const counts = useMemo(() => ({
     pending: requests.filter((r) => r.status === 'Pending').length,
     approved: requests.filter((r) => r.status === 'Approved').length,
     rejected: requests.filter((r) => r.status === 'Rejected').length
   }), [requests]);
+
+  const visibleRequests = useMemo(
+    () => (filter === 'all' ? requests : requests.filter((r) => r.status === filter)),
+    [requests, filter],
+  );
 
   const decide = async (status: 'Approved' | 'Rejected') => {
     if (!selected) return;
@@ -75,7 +83,7 @@ export default function LeaveManagementPage() {
 
       setSelected(null);
       setManagerNotes('');
-      load(filter);
+      load();
     } catch (err: any) {
       notifyError(err.message || 'Could not update the request.');
     } finally {
@@ -126,7 +134,7 @@ export default function LeaveManagementPage() {
       <Card title={t('Leave Requests')} subtitle={t('Approving leave blocks that worker from being assigned tasks on those days')}>
         {loading ? (
           <div className="py-8 text-center text-slate-400">{t('Loading...')}</div>
-        ) : requests.length === 0 ? (
+        ) : visibleRequests.length === 0 ? (
           <div className="py-8 text-center text-slate-500">{t('No leave requests to show.')}</div>
         ) : (
           <div className="mt-4 overflow-x-auto rounded-2xl border border-white/10">
@@ -141,7 +149,7 @@ export default function LeaveManagementPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5 bg-slate-950/60">
-                {requests.map((request) => (
+                {visibleRequests.map((request) => (
                   <tr key={request.id} className="transition-colors hover:bg-white/5">
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-2 font-bold text-white">

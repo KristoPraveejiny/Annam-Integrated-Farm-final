@@ -452,75 +452,75 @@ export default function FarmerHarvestPage() {
       )}
 
       {active && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-slate-900/70 p-4 backdrop-blur-sm">
-          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-white shadow-2xl ring-1 ring-slate-900/10">
-            <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-6 py-5">
+        <div className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-black/60 p-4 backdrop-blur-sm">
+          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-white/10 bg-slate-900 shadow-2xl">
+            <div className="flex items-start justify-between gap-4 border-b border-white/10 px-6 py-5">
               <div>
-                <h3 className="text-lg font-bold text-slate-900">{t('Record harvest')} — {active.crop_name}</h3>
-                <p className="mt-0.5 text-sm text-slate-500">{active.variety || '—'} · {active.field_name || t('Unassigned')}</p>
+                <h3 className="text-lg font-bold text-white">{t('Record harvest')} — {active.crop_name}</h3>
+                <p className="mt-0.5 text-sm text-white/60">{active.variety || '—'} · {active.field_name || t('Unassigned')}</p>
               </div>
               <button onClick={() => setActive(null)} aria-label="Close"
-                className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700">
+                className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-white/10 hover:text-white">
                 <FiX size={20} />
               </button>
             </div>
 
             <div className="flex-1 space-y-4 overflow-y-auto px-6 py-6">
               <label className="block space-y-2">
-                <span className="text-sm font-semibold text-slate-500">{t('Harvest date')} *</span>
+                <span className="text-sm font-semibold text-slate-300">{t('Harvest date')} *</span>
                 <div className="relative">
-                  <FiCalendar className="pointer-events-none absolute left-4 top-4 text-slate-400" />
+                  <FiCalendar className="pointer-events-none absolute left-4 top-4 text-slate-500" />
                   <input
                     type="date"
                     value={form.harvest_date}
                     max={today()}
                     onChange={(e) => setForm({ ...form, harvest_date: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 py-3 pl-11 pr-4 text-slate-900 outline-none focus:border-emerald-500"
+                    className="w-full rounded-xl border border-white/10 bg-slate-800 py-3 pl-11 pr-4 text-white outline-none [color-scheme:dark] focus:border-emerald-400"
                   />
                 </div>
-                <span className="text-xs text-slate-400">{t('A harvest can happen on any day.')}</span>
+                <span className="text-xs text-white/45">{t('A harvest can happen on any day.')}</span>
               </label>
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block space-y-2">
-                  <span className="text-sm font-semibold text-slate-500">{t('Quantity')} *</span>
+                  <span className="text-sm font-semibold text-slate-300">{t('Quantity')} *</span>
                   <input
                     type="number" min="0" step="0.01"
                     value={form.quantity}
                     onChange={(e) => setForm({ ...form, quantity: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-4 py-3 text-slate-900 outline-none focus:border-emerald-500"
+                    className="w-full rounded-xl border border-white/10 bg-slate-800 px-4 py-3 text-white outline-none [color-scheme:dark] focus:border-emerald-400"
                   />
                 </label>
                 <label className="block space-y-2">
-                  <span className="text-sm font-semibold text-slate-500">{t('Unit')}</span>
+                  <span className="text-sm font-semibold text-slate-300">{t('Unit')}</span>
                   <input
                     type="text"
                     value={form.unit}
                     onChange={(e) => setForm({ ...form, unit: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-4 py-3 text-slate-900 outline-none focus:border-emerald-500"
+                    className="w-full rounded-xl border border-white/10 bg-slate-800 px-4 py-3 text-white outline-none [color-scheme:dark] focus:border-emerald-400"
                   />
                 </label>
               </div>
 
               <label className="block space-y-2">
-                <span className="text-sm font-semibold text-slate-500">{t('Notes')}</span>
+                <span className="text-sm font-semibold text-slate-300">{t('Notes')}</span>
                 <textarea
                   value={form.notes}
                   onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                  className="min-h-[72px] w-full rounded-xl border border-slate-300 px-4 py-3 text-slate-900 outline-none focus:border-emerald-500"
+                  className="min-h-[72px] w-full rounded-xl border border-white/10 bg-slate-800 px-4 py-3 text-white outline-none [color-scheme:dark] focus:border-emerald-400"
                 />
               </label>
 
-              {error && <p className="text-sm font-semibold text-rose-600">{error}</p>}
+              {error && <p className="text-sm font-semibold text-rose-300">{error}</p>}
             </div>
 
-            <div className="flex items-center justify-end gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4">
+            <div className="flex items-center justify-end gap-3 border-t border-white/10 bg-slate-950/40 px-6 py-4">
               <button onClick={() => setActive(null)} disabled={saving}
-                className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-200 disabled:opacity-50">
+                className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-300 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-50">
                 {t('Cancel')}
               </button>
               <button onClick={submit} disabled={saving}
-                className="rounded-xl bg-emerald-600 px-6 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:opacity-60">
+                className="rounded-xl bg-emerald-600 px-6 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-emerald-500 disabled:opacity-60">
                 {saving ? t('Saving...') : t('Record harvest')}
               </button>
             </div>
@@ -529,15 +529,15 @@ export default function FarmerHarvestPage() {
       )}
 
       {activeGroup && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-slate-900/70 p-4 backdrop-blur-sm">
-          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-white shadow-2xl ring-1 ring-slate-900/10">
-            <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-6 py-5">
+        <div className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-black/60 p-4 backdrop-blur-sm">
+          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-white/10 bg-slate-900 shadow-2xl">
+            <div className="flex items-start justify-between gap-4 border-b border-white/10 px-6 py-5">
               <div>
-                <h3 className="text-lg font-bold text-slate-900">{t('Record production')} — {activeGroup.species}</h3>
-                <p className="mt-0.5 text-sm text-slate-500">{[activeGroup.breed || activeGroup.group_code, `${activeGroup.count_current} ${t('animals')}`].filter(Boolean).join(' · ')}</p>
+                <h3 className="text-lg font-bold text-white">{t('Record production')} — {activeGroup.species}</h3>
+                <p className="mt-0.5 text-sm text-white/60">{[activeGroup.breed || activeGroup.group_code, `${activeGroup.count_current} ${t('animals')}`].filter(Boolean).join(' · ')}</p>
               </div>
               <button onClick={() => setActiveGroup(null)} aria-label="Close"
-                className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700">
+                className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-white/10 hover:text-white">
                 <FiX size={20} />
               </button>
             </div>
@@ -545,65 +545,65 @@ export default function FarmerHarvestPage() {
             <div className="flex-1 space-y-4 overflow-y-auto px-6 py-6">
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block space-y-2">
-                  <span className="text-sm font-semibold text-slate-500">{t('Date')} *</span>
+                  <span className="text-sm font-semibold text-slate-300">{t('Date')} *</span>
                   <div className="relative">
-                    <FiCalendar className="pointer-events-none absolute left-4 top-4 text-slate-400" />
+                    <FiCalendar className="pointer-events-none absolute left-4 top-4 text-slate-500" />
                     <input type="date" value={stockForm.production_date} max={today()}
                       onChange={(e) => setStockForm({ ...stockForm, production_date: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 py-3 pl-11 pr-4 text-slate-900 outline-none focus:border-emerald-500" />
+                      className="w-full rounded-xl border border-white/10 bg-slate-800 py-3 pl-11 pr-4 text-white outline-none [color-scheme:dark] focus:border-emerald-400" />
                   </div>
                 </label>
                 <label className="block space-y-2">
-                  <span className="text-sm font-semibold text-slate-500">{t('Product')} *</span>
+                  <span className="text-sm font-semibold text-slate-300">{t('Product')} *</span>
                   <select value={stockForm.product_type}
                     onChange={(e) => setStockForm({ ...stockForm, product_type: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-4 py-3 text-slate-900 outline-none focus:border-emerald-500">
+                    className="w-full rounded-xl border border-white/10 bg-slate-800 px-4 py-3 text-white outline-none [color-scheme:dark] focus:border-emerald-400">
                     {PRODUCT_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
                   </select>
                 </label>
                 <label className="block space-y-2">
-                  <span className="text-sm font-semibold text-slate-500">{t('Quantity')} *</span>
+                  <span className="text-sm font-semibold text-slate-300">{t('Quantity')} *</span>
                   <input type="number" min="0" step="0.01" value={stockForm.quantity}
                     onChange={(e) => setStockForm({ ...stockForm, quantity: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-4 py-3 text-slate-900 outline-none focus:border-emerald-500" />
+                    className="w-full rounded-xl border border-white/10 bg-slate-800 px-4 py-3 text-white outline-none [color-scheme:dark] focus:border-emerald-400" />
                 </label>
                 <label className="block space-y-2">
-                  <span className="text-sm font-semibold text-slate-500">{t('Unit')}</span>
+                  <span className="text-sm font-semibold text-slate-300">{t('Unit')}</span>
                   <input type="text" value={stockForm.unit}
                     onChange={(e) => setStockForm({ ...stockForm, unit: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-4 py-3 text-slate-900 outline-none focus:border-emerald-500" />
+                    className="w-full rounded-xl border border-white/10 bg-slate-800 px-4 py-3 text-white outline-none [color-scheme:dark] focus:border-emerald-400" />
                 </label>
               </div>
 
               <label className="block space-y-2">
-                <span className="text-sm font-semibold text-slate-500">{t('Price per unit')} (LKR)</span>
+                <span className="text-sm font-semibold text-slate-300">{t('Price per unit')} (LKR)</span>
                 <input type="number" min="0" step="0.01" value={stockForm.price_per_unit}
                   onChange={(e) => setStockForm({ ...stockForm, price_per_unit: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-slate-900 outline-none focus:border-emerald-500" />
+                  className="w-full rounded-xl border border-white/10 bg-slate-800 px-4 py-3 text-white outline-none [color-scheme:dark] focus:border-emerald-400" />
                 {Number(stockForm.quantity || 0) * Number(stockForm.price_per_unit || 0) > 0 && (
-                  <span className="text-xs text-slate-500">
+                  <span className="text-xs text-white/60">
                     {t('Estimated value')}: Rs. {(Number(stockForm.quantity || 0) * Number(stockForm.price_per_unit || 0)).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
                 )}
               </label>
 
               <label className="block space-y-2">
-                <span className="text-sm font-semibold text-slate-500">{t('Notes')}</span>
+                <span className="text-sm font-semibold text-slate-300">{t('Notes')}</span>
                 <textarea value={stockForm.notes}
                   onChange={(e) => setStockForm({ ...stockForm, notes: e.target.value })}
-                  className="min-h-[72px] w-full rounded-xl border border-slate-300 px-4 py-3 text-slate-900 outline-none focus:border-emerald-500" />
+                  className="min-h-[72px] w-full rounded-xl border border-white/10 bg-slate-800 px-4 py-3 text-white outline-none [color-scheme:dark] focus:border-emerald-400" />
               </label>
 
-              {error && <p className="text-sm font-semibold text-rose-600">{error}</p>}
+              {error && <p className="text-sm font-semibold text-rose-300">{error}</p>}
             </div>
 
-            <div className="flex items-center justify-end gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4">
+            <div className="flex items-center justify-end gap-3 border-t border-white/10 bg-slate-950/40 px-6 py-4">
               <button onClick={() => setActiveGroup(null)} disabled={saving}
-                className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-200 disabled:opacity-50">
+                className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-300 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-50">
                 {t('Cancel')}
               </button>
               <button onClick={submitLivestock} disabled={saving}
-                className="rounded-xl bg-emerald-600 px-6 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:opacity-60">
+                className="rounded-xl bg-emerald-600 px-6 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-emerald-500 disabled:opacity-60">
                 {saving ? t('Saving...') : t('Record production')}
               </button>
             </div>

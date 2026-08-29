@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { forwardRef, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { FiAlertCircle, FiPlus, FiX } from 'react-icons/fi';
 import { Card } from '../components/ui/Card';
 import { SectionHeading } from '../components/ui/SectionHeading';
 import { apiFetch } from '../utils/apiFetch';
@@ -48,6 +50,9 @@ type CostKey = (typeof COST_FIELDS)[number]['key'];
 const money = (value: number | null | undefined) =>
   `Rs. ${Number(value || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+// Free text invites typos that break per-unit comparisons later.
+const UNIT_OPTIONS = ['kg', 'g', 'litre', 'nuts', 'bunch', 'crate', 'sack', 'piece'];
+
 type CropCycle = {
   id: string;
   crop_name: string;
@@ -73,6 +78,10 @@ const emptyForm = {
 };
 
 export default function FarmExpensesPage({ scope = 'manager' }: { scope?: 'manager' | 'admin' }) {
+  // The super admin's view of this page is read-only: it spans every farm and
+  // exists for oversight, so it offers no way to add or amend another farm's
+  // figures. The farm manager owns the data and keeps the write controls.
+  const canEdit = scope !== 'admin';
   const [rows, setRows] = useState<ExpenseRow[]>([]);
   const [totals, setTotals] = useState<Totals | null>(null);
   const [loading, setLoading] = useState(true);
@@ -84,6 +93,25 @@ export default function FarmExpensesPage({ scope = 'manager' }: { scope?: 'manag
   const [cropCycles, setCropCycles] = useState<CropCycle[]>([]);
   const [form, setForm] = useState(emptyForm);
   const [creating, setCreating] = useState(false);
+
+  const firstFieldRef = useRef<HTMLInputElement>(null);
+
+  // Dialog behaviour: Escape closes, the page behind stops scrolling, and focus
+  // lands on the first field so the form is usable from the keyboard alone.
+  useEffect(() => {
+    if (!showAdd) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowAdd(false);
+    };
+    document.addEventListener('keydown', onKey);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    firstFieldRef.current?.focus();
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [showAdd]);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Record<CostKey, string>>({
@@ -230,6 +258,12 @@ export default function FarmExpensesPage({ scope = 'manager' }: { scope?: 'manag
     [form],
   );
 
+  const newGrossRevenue = Number(form.quantity || 0) * Number(form.price_per_unit || 0);
+  const newNet = newGrossRevenue - newExpenseTotal;
+  // Save is blocked until the two required fields are filled, rather than letting
+  // the click through and reporting the failure afterwards.
+  const canSave = Boolean(form.crop_name.trim() && form.harvest_date);
+
   const cropOptions = useMemo(
     () => ['All', ...Array.from(new Set(rows.map((row) => row.crop_name))).sort()],
     [rows],
@@ -258,12 +292,15 @@ export default function FarmExpensesPage({ scope = 'manager' }: { scope?: 'manag
               {cropOptions.map((option) => <option key={option} value={option}>{option}</option>)}
             </select>
           </label>
-          <button
-            onClick={() => { setShowAdd(true); setForm(emptyForm); setError(''); }}
-            className="rounded-2xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700"
-          >
-            + Add expense
-          </button>
+          {canEdit && (
+            <button
+              onClick={() => { setShowAdd(true); setForm(emptyForm); setError(''); }}
+              className="inline-flex items-center gap-2 rounded-2xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
+            >
+              <FiPlus className="h-4 w-4" />
+              Add expense
+            </button>
+          )}
         </div>
       </Card>
 
@@ -311,12 +348,12 @@ export default function FarmExpensesPage({ scope = 'manager' }: { scope?: 'manag
                   ))}
                   <th className="px-4 py-3 text-right">Total expenses</th>
                   <th className="px-4 py-3 text-right">Net revenue</th>
-                  <th className="px-4 py-3 text-right">Action</th>
+                  {canEdit && <th className="px-4 py-3 text-right">Action</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
                 {rows.map((row) => {
-                  const editing = editingId === row.id;
+                  const editing = canEdit && editingId === row.id;
                   const net = editing ? row.total_revenue - draftTotal : row.net_profit;
 
                   return (
@@ -354,25 +391,27 @@ export default function FarmExpensesPage({ scope = 'manager' }: { scope?: 'manag
                       <td className={`px-4 py-3 text-right font-bold tabular-nums ${net >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
                         {money(net)}
                       </td>
-                      <td className="px-4 py-3 text-right">
-                        {editing ? (
-                          <div className="flex justify-end gap-2">
-                            <button onClick={() => saveEdit(row.id)} disabled={saving}
-                              className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">
-                              {saving ? 'Saving...' : 'Save'}
+                      {canEdit && (
+                        <td className="px-4 py-3 text-right">
+                          {editing ? (
+                            <div className="flex justify-end gap-2">
+                              <button onClick={() => saveEdit(row.id)} disabled={saving}
+                                className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">
+                                {saving ? 'Saving...' : 'Save'}
+                              </button>
+                              <button onClick={() => setEditingId(null)}
+                                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button onClick={() => startEdit(row)}
+                              className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800">
+                              Edit
                             </button>
-                            <button onClick={() => setEditingId(null)}
-                              className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
-                          <button onClick={() => startEdit(row)}
-                            className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800">
-                            Edit
-                          </button>
-                        )}
-                      </td>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -383,31 +422,57 @@ export default function FarmExpensesPage({ scope = 'manager' }: { scope?: 'manag
       </Card>
 
       {showAdd && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-slate-900/70 p-4 backdrop-blur-sm">
-          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl ring-1 ring-slate-900/10">
-            <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-6 py-5">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">Add expense</h3>
-                <p className="mt-0.5 text-sm text-slate-500">Record the cost of a harvest batch.</p>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-black/60 p-4 backdrop-blur-sm"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setShowAdd(false); }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="add-expense-title"
+            className="flex max-h-[calc(100vh-2rem)] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-white/10 bg-slate-900 shadow-2xl"
+          >
+            {/* Header */}
+            <div className="flex items-start gap-4 border-b border-white/10 px-7 py-5">
+              <div className="grid h-11 w-11 flex-none place-items-center rounded-xl bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-400/25">
+                <FiPlus className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 id="add-expense-title" className="text-[19px] font-bold leading-tight tracking-tight text-white">
+                  Add expense
+                </h3>
+                <p className="mt-1 text-sm text-slate-400">
+                  Record what a harvest batch cost, and what it earned.
+                </p>
               </div>
               <button
                 onClick={() => setShowAdd(false)}
                 aria-label="Close"
-                className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+                className="-mr-2 -mt-1 flex-none rounded-lg p-2 text-slate-400 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
-                ✕
+                <FiX className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="flex-1 space-y-5 overflow-y-auto px-6 py-6">
-              <section className="space-y-3">
-                <h4 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">Harvest batch</h4>
-                <label className="block space-y-2">
-                  <span className="text-sm text-slate-500">Existing crop cycle (optional)</span>
+            {/* Body */}
+            <div className="flex-1 overflow-y-auto px-7 py-6">
+              {error && (
+                <div className="mb-6 flex items-start gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3">
+                  <FiAlertCircle className="mt-0.5 h-4 w-4 flex-none text-rose-400" />
+                  <p className="text-sm font-medium text-rose-200">{error}</p>
+                </div>
+              )}
+
+              <FormSection
+                eyebrow="Harvest batch"
+                hint="Link an existing crop cycle to fill these in, or type them by hand."
+              >
+                <label className="block sm:col-span-2">
+                  <FieldLabel>Existing crop cycle</FieldLabel>
                   <select
                     value={form.crop_cycle_id}
                     onChange={(e) => selectCycle(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-4 py-3 text-slate-900 outline-none focus:border-emerald-500"
+                    className={inputClass}
                   >
                     <option value="">Not linked — enter crop manually</option>
                     {cropCycles.map((cycle) => (
@@ -418,70 +483,123 @@ export default function FarmExpensesPage({ scope = 'manager' }: { scope?: 'manag
                   </select>
                 </label>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="Crop *" value={form.crop_name} onChange={(v) => setForm({ ...form, crop_name: v })} />
-                  <Field label="Variety" value={form.variety} onChange={(v) => setForm({ ...form, variety: v })} />
-                  <Field label="Harvest date *" type="date" value={form.harvest_date} onChange={(v) => setForm({ ...form, harvest_date: v })} />
-                  <Field label="Unit" value={form.unit} onChange={(v) => setForm({ ...form, unit: v })} />
-                  <Field label="Quantity harvested" type="number" value={form.quantity} onChange={(v) => setForm({ ...form, quantity: v })} />
-                  <Field label="Price per unit (LKR)" type="number" value={form.price_per_unit} onChange={(v) => setForm({ ...form, price_per_unit: v })} />
-                </div>
-              </section>
+                <Field
+                  ref={firstFieldRef}
+                  label="Crop"
+                  required
+                  placeholder="e.g. Tomato"
+                  value={form.crop_name}
+                  onChange={(v) => setForm({ ...form, crop_name: v })}
+                />
+                <Field
+                  label="Variety"
+                  placeholder="e.g. Thilina"
+                  value={form.variety}
+                  onChange={(v) => setForm({ ...form, variety: v })}
+                />
+                <Field
+                  label="Harvest date"
+                  required
+                  type="date"
+                  value={form.harvest_date}
+                  onChange={(v) => setForm({ ...form, harvest_date: v })}
+                />
+                <label className="block">
+                  <FieldLabel>Unit</FieldLabel>
+                  <select
+                    value={form.unit}
+                    onChange={(e) => setForm({ ...form, unit: e.target.value })}
+                    className={inputClass}
+                  >
+                    {UNIT_OPTIONS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
+                  </select>
+                </label>
+                <Field
+                  label="Quantity harvested"
+                  type="number"
+                  placeholder="0"
+                  suffix={form.unit}
+                  value={form.quantity}
+                  onChange={(v) => setForm({ ...form, quantity: v })}
+                />
+                <Field
+                  label="Price per unit"
+                  type="number"
+                  placeholder="0.00"
+                  prefix="Rs."
+                  value={form.price_per_unit}
+                  onChange={(v) => setForm({ ...form, price_per_unit: v })}
+                />
+              </FormSection>
 
-              <section className="space-y-3">
-                <h4 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">Expenses</h4>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {COST_FIELDS.map(({ key, label }) => (
-                    <Field
-                      key={key}
-                      label={`${label} (LKR)`}
-                      type="number"
-                      value={form[key]}
-                      onChange={(v) => setForm({ ...form, [key]: v })}
-                    />
-                  ))}
-                </div>
-                <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3">
-                  <span className="text-sm font-semibold text-slate-500">Total expenses</span>
-                  <span className="text-lg font-bold tabular-nums text-rose-600">{money(newExpenseTotal)}</span>
-                </div>
-                <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3">
-                  <span className="text-sm font-semibold text-slate-500">Net revenue for this batch</span>
-                  <span className={`text-lg font-bold tabular-nums ${
-                    Number(form.quantity || 0) * Number(form.price_per_unit || 0) - newExpenseTotal >= 0 ? 'text-emerald-600' : 'text-rose-600'
-                  }`}>
-                    {money(Number(form.quantity || 0) * Number(form.price_per_unit || 0) - newExpenseTotal)}
-                  </span>
-                </div>
-              </section>
+              <FormSection eyebrow="Costs" hint="Leave a category blank if it does not apply.">
+                {COST_FIELDS.map(({ key, label }) => (
+                  <Field
+                    key={key}
+                    label={label}
+                    type="number"
+                    placeholder="0.00"
+                    prefix="Rs."
+                    value={form[key]}
+                    onChange={(v) => setForm({ ...form, [key]: v })}
+                  />
+                ))}
+              </FormSection>
 
-              <label className="block space-y-2">
-                <span className="text-sm text-slate-500">Notes</span>
+              {/* Live summary — the reason this form exists, so it gets real weight. */}
+              <div className="mt-6 overflow-hidden rounded-xl border border-white/10">
+                <div className="grid grid-cols-3 divide-x divide-white/10 bg-slate-800/60">
+                  <SummaryCell label="Gross revenue" value={money(newGrossRevenue)} tone="text-white" />
+                  <SummaryCell label="Total costs" value={money(newExpenseTotal)} tone="text-rose-400" />
+                  <SummaryCell
+                    label="Net"
+                    value={money(newNet)}
+                    tone={newNet >= 0 ? 'text-emerald-300' : 'text-rose-400'}
+                    emphasis
+                  />
+                </div>
+                <p className="border-t border-white/10 bg-slate-900 px-4 py-2.5 text-xs text-slate-400">
+                  {Number(form.quantity || 0) > 0 && Number(form.price_per_unit || 0) > 0
+                    ? `${Number(form.quantity).toLocaleString()} ${form.unit} at ${money(Number(form.price_per_unit))} each, less ${money(newExpenseTotal)} of costs.`
+                    : 'Enter a quantity and price per unit to see the revenue for this batch.'}
+                </p>
+              </div>
+
+              <label className="mt-6 block">
+                <FieldLabel>Notes</FieldLabel>
                 <textarea
                   value={form.notes}
                   onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                  className="min-h-[72px] w-full rounded-xl border border-slate-300 px-4 py-3 text-slate-900 outline-none focus:border-emerald-500"
+                  rows={3}
+                  placeholder="Anything worth remembering about this batch — weather, buyer, losses."
+                  className={`${inputClass} resize-y`}
                 />
               </label>
-
-              {error && <p className="text-sm font-semibold text-rose-600">{error}</p>}
             </div>
 
-            <div className="flex items-center justify-end gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4">
-              <button
-                onClick={() => setShowAdd(false)}
-                disabled={creating}
-                className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-200 disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={createExpense}
-                disabled={creating}
-                className="rounded-xl bg-emerald-600 px-6 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:opacity-60"
-              >
-                {creating ? 'Saving...' : 'Save expense'}
-              </button>
+            {/* Footer */}
+            <div className="flex items-center justify-between gap-3 border-t border-white/10 bg-slate-950/40 px-7 py-4">
+              <p className="text-xs text-slate-400">
+                {canSave
+                  ? <>Saving as <span className="font-semibold text-slate-200">{form.crop_name.trim()}</span></>
+                  : <><span className="font-semibold text-rose-400">*</span> Crop and harvest date are required</>}
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setShowAdd(false)}
+                  disabled={creating}
+                  className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-300 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={createExpense}
+                  disabled={creating || !canSave}
+                  className="rounded-xl bg-emerald-600 px-6 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-500 disabled:shadow-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
+                >
+                  {creating ? 'Saving…' : 'Save expense'}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -490,26 +608,93 @@ export default function FarmExpensesPage({ scope = 'manager' }: { scope?: 'manag
   );
 }
 
-function Field({ label, value, onChange, type = 'text' }: {
+// One input style, so every control in the dialog sits on the same baseline and
+// shows the same focus ring. A visible focus state is a requirement, not a flourish.
+// `[color-scheme:dark]` makes the native date picker and select popup render dark
+// too — without it the browser draws them white on this surface.
+const inputClass =
+  'w-full rounded-xl border border-white/10 bg-slate-800 px-3.5 py-2.5 text-[15px] text-white ' +
+  'placeholder:text-slate-500 transition-colors outline-none [color-scheme:dark] ' +
+  'focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/25';
+
+function FieldLabel({ children, required }: { children: ReactNode; required?: boolean }) {
+  return (
+    <span className="mb-1.5 block text-[13px] font-medium text-slate-300">
+      {children}
+      {required && (
+        <>
+          <span aria-hidden="true" className="ml-0.5 text-rose-400">*</span>
+          <span className="sr-only"> (required)</span>
+        </>
+      )}
+    </span>
+  );
+}
+
+function FormSection({ eyebrow, hint, children }: { eyebrow: string; hint?: string; children: ReactNode }) {
+  return (
+    <section className="border-t border-white/10 pt-5 first:border-t-0 first:pt-0 [&+&]:mt-6">
+      <h4 className="text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-300/80">{eyebrow}</h4>
+      {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
+      <div className="mt-4 grid gap-x-4 gap-y-4 sm:grid-cols-2">{children}</div>
+    </section>
+  );
+}
+
+function SummaryCell({ label, value, tone, emphasis }: {
+  label: string; value: string; tone: string; emphasis?: boolean;
+}) {
+  return (
+    <div className={`px-4 py-3 ${emphasis ? 'bg-slate-800' : ''}`}>
+      <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">{label}</p>
+      <p className={`mt-1 font-bold tabular-nums ${emphasis ? 'text-lg' : 'text-[15px]'} ${tone}`}>{value}</p>
+    </div>
+  );
+}
+
+// forwardRef so the dialog can put focus on the first field when it opens.
+const Field = forwardRef<HTMLInputElement, {
   label: string;
   value: string;
   onChange: (value: string) => void;
   type?: string;
-}) {
+  required?: boolean;
+  placeholder?: string;
+  prefix?: string;
+  suffix?: string;
+}>(function Field({ label, value, onChange, type = 'text', required, placeholder, prefix, suffix }, ref) {
   return (
-    <label className="block space-y-2">
-      <span className="text-sm text-slate-500">{label}</span>
-      <input
-        type={type}
-        value={value}
-        min={type === 'number' ? '0' : undefined}
-        step={type === 'number' ? '0.01' : undefined}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-xl border border-slate-300 px-4 py-3 text-slate-900 outline-none focus:border-emerald-500"
-      />
+    <label className="block">
+      <FieldLabel required={required}>{label}</FieldLabel>
+      <div className="relative">
+        {prefix && (
+          <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-sm font-medium text-slate-500">
+            {prefix}
+          </span>
+        )}
+        <input
+          ref={ref}
+          type={type}
+          value={value}
+          required={required}
+          aria-required={required}
+          placeholder={placeholder}
+          min={type === 'number' ? '0' : undefined}
+          step={type === 'number' ? '0.01' : undefined}
+          onChange={(e) => onChange(e.target.value)}
+          className={`${inputClass} ${prefix ? 'pl-11' : ''} ${suffix ? 'pr-14' : ''} ${
+            type === 'number' ? 'text-right tabular-nums' : ''
+          }`}
+        />
+        {suffix && (
+          <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3.5 text-sm font-medium text-slate-500">
+            {suffix}
+          </span>
+        )}
+      </div>
     </label>
   );
-}
+});
 
 function Stat({ label, value, tone }: { label: string; value: string; tone: string }) {
   return (

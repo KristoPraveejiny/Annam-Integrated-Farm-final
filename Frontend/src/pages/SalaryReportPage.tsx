@@ -124,7 +124,6 @@ export default function SalaryReportPage() {
                 <tr>
                   <th className="px-4 py-3">Month</th>
                   <th className="px-4 py-3">Worker</th>
-                  <th className="px-4 py-3">Total Tasks</th>
                   <th className="px-4 py-3">Basic Salary</th>
                   <th className="px-4 py-3">Action</th>
                 </tr>
@@ -134,7 +133,6 @@ export default function SalaryReportPage() {
                   <tr key={`${item.worker_id}-${item.payment_month}`}>
                     <td className="px-4 py-3 font-medium text-slate-900">{item.payment_month}</td>
                     <td className="px-4 py-3 font-medium text-slate-900">{item.worker_name}</td>
-                    <td className="px-4 py-3 text-slate-600">{item.total_completed_tasks}</td>
                     <td className="px-4 py-3 font-semibold text-blue-600">Rs. {Number(item.basic_salary).toFixed(2)}</td>
                     <td className="px-4 py-3">
                       {item.is_paid ? (

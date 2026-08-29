@@ -61,7 +61,6 @@ export const publicNavItems = {
     { label: 'Farmer Management', href: '/dashboard/super-admin/farmers', icon: FiUser },
     { label: 'Crop Monitoring', href: '/dashboard/super-admin/crops', icon: FiLayers },
     { label: 'Livestock Monitoring', href: '/dashboard/super-admin/livestock', icon: FiHeart },
-    { label: 'AI Advisory Monitoring', href: '/dashboard/super-admin/ai-advisory', icon: FiCloud },
     { label: 'Disease Detection Monitoring', href: '/dashboard/super-admin/disease-detection', icon: FiAlertTriangle },
     { label: 'Task & Attendance Monitoring', href: '/dashboard/super-admin/tasks-attendance', icon: FiCheckCircle },
     { label: 'Salary & Payment Monitoring', href: '/dashboard/super-admin/salary-payment', icon: FiDollarSign },
@@ -74,7 +73,6 @@ export const publicNavItems = {
     { label: 'Feedback Management', href: '/dashboard/super-admin/feedback', icon: FiMessageCircle },
     { label: 'Enquiries', href: '/dashboard/super-admin/inquiries', icon: FiInbox },
     { label: 'System Settings', href: '/dashboard/super-admin/settings', icon: FiSettings },
-    { label: 'Audit Logs', href: '/dashboard/super-admin/audit-logs', icon: FiClipboard },
     { label: 'Logout', href: '/login', icon: FiLogOut, action: 'logout' as const },
   ],
   'farm-manager': [
