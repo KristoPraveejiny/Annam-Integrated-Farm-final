@@ -10,7 +10,6 @@ import DiseaseDetectionPage from './pages/DiseaseDetectionPage';
 import DiseaseHistoryPage from './pages/DiseaseHistoryPage';
 import ForgotPasswordPage from './pages/auth/ForgotPasswordPage';
 import LandingPage from './pages/LandingPage';
-import LivestockManagementPage from './pages/LivestockManagementPage';
 import LoginPage from './pages/auth/LoginPage';
 import MarketplacePage from './pages/MarketplacePage';
 import NotificationsPage from './pages/NotificationsPage';
@@ -100,7 +99,12 @@ export default function App() {
       <Route path="/about" element={<AboutPage />} />
       <Route path="/ai-advisory" element={<AIAdvisoryPage />} />
       <Route path="/disease-detection" element={<DiseaseDetectionPage />} />
-      <Route path="/livestock" element={<LivestockManagementPage />} />
+      {/* Feed and health management now live inside the role-guarded dashboards
+          (farm manager: /dashboard/farm-manager/livestock, worker:
+          /dashboard/farmer-worker/livestock). This public route exposed the same
+          screens with no role check and appeared in no navigation, so it is
+          redirected rather than left as a second, unguarded copy. */}
+      <Route path="/livestock" element={<Navigate to="/dashboard/farm-manager/livestock" replace />} />
       <Route path="/workforce" element={<WorkforceManagementPage />} />
       <Route path="/notifications" element={<NotificationsPage />} />
       <Route path="/reports" element={<ReportsAnalyticsPage />} />

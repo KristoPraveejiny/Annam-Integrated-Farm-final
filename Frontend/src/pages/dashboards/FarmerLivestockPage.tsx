@@ -209,10 +209,8 @@ export default function FarmerLivestockPage() {
             </div>
           </Card>
 
-          {/* The Feeding Schedule card was removed at the farm's request. The
-              schedules themselves are untouched in feed_schedules, and the 900
-              feed_logs that reference them keep their link, so this can be
-              surfaced again by re-adding the card. */}
+          {/* My Feeding Tasks moved to the Livestock Updates page, where the
+              worker's other livestock task work already lives. */}
         </div>
       )}
 

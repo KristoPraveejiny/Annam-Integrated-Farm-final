@@ -21,10 +21,9 @@ export default function FarmManagerTasksPage() {
   const [loading, setLoading] = useState(true);
   const [filterWorker, setFilterWorker] = useState('');
   const [filterTask, setFilterTask] = useState('');
-  const [filterCrop, setFilterCrop] = useState('All');
+  const [filterType, setFilterType] = useState('All');
   const [filterRisk, setFilterRisk] = useState('All');
-  const [filterDateFrom, setFilterDateFrom] = useState('');
-  const [filterDateTo, setFilterDateTo] = useState('');
+  const [filterDate, setFilterDate] = useState('');
 
   const normalizeTaskStatus = (status: string | undefined | null) =>
     String(status || '')
@@ -81,8 +80,11 @@ export default function FarmManagerTasksPage() {
       ]);
 
       if (tasksRes.ok) {
-        const tasksData = await tasksRes.json();
-        setTasks(tasksData.filter((t: any) => !t.livestock_group_id));
+        // Livestock tasks (including the ones behind feeding schedules) are
+        // reviewed here too. They used to be filtered out, which left them with
+        // no review screen once the Livestock page's Task tab was removed - and
+        // without approval a worker's feeding never reaches attendance or pay.
+        setTasks(await tasksRes.json());
       }
 
       if (cropsRes.ok) {
@@ -141,34 +143,55 @@ export default function FarmManagerTasksPage() {
     setTaskPrefill({});
   };
 
+  /**
+   * What kind of work a task is, for the type filter and the table.
+   *
+   * Disease wins over crop: a task raised from a disease report also carries a
+   * crop_cycle_id, and the disease link is the more specific fact about it.
+   */
+  const getTaskType = (task: any) => {
+    if (task.disease_report_id || task.disease_report) return 'Disease';
+    if (task.livestock_group_id) return 'Livestock';
+    if (task.crop_cycle_id) return 'Crop';
+    return 'General';
+  };
+
+  const TYPE_BADGES: Record<string, string> = {
+    Disease: 'bg-amber-500/15 text-amber-300',
+    Livestock: 'bg-sky-500/15 text-sky-300',
+    Crop: 'bg-emerald-500/15 text-emerald-300',
+    General: 'bg-slate-500/15 text-slate-300',
+  };
+
   const filteredTasks = tasks.filter(task => {
     const risk = getRiskLevel(task);
     const workerName = String(task.assigned_to_name || '').toLowerCase();
     const taskName = String(task.title || '').toLowerCase();
-    const crop = String(task.crop_name || 'N/A');
     const submitted = task.latest_update?.created_at;
 
     if (filterWorker && !workerName.includes(filterWorker.toLowerCase())) return false;
     if (filterTask && !taskName.includes(filterTask.toLowerCase())) return false;
-    if (filterCrop !== 'All' && crop !== filterCrop) return false;
-    
+    if (filterType !== 'All' && getTaskType(task) !== filterType) return false;
+
     if (filterRisk !== 'All') {
       if (filterRisk === 'High' && risk !== 'High Risk') return false;
       if (filterRisk === 'Medium' && risk !== 'Medium Risk') return false;
       if (filterRisk === 'Low' && risk !== 'Low Risk') return false;
     }
 
-    if (filterDateFrom && submitted) {
-      if (new Date(submitted) < new Date(filterDateFrom)) return false;
-    }
-    if (filterDateTo && submitted) {
-      if (new Date(submitted) > new Date(filterDateTo)) return false;
+    // Every task that belongs to the chosen day, not just submitted ones. A
+    // missed shift never produces a submission, so matching on the submission
+    // date alone would hide exactly the rows a manager is looking for; the due
+    // date and the shift window place those tasks on their day.
+    if (filterDate) {
+      const days = [submitted, task.completed_at, task.shift_end_time, task.due_date]
+        .filter(Boolean)
+        .map((value: string) => new Date(value).toLocaleDateString('en-CA'));
+      if (days.length > 0 && !days.includes(filterDate)) return false;
     }
 
     return true;
   });
-
-  const uniqueCrops = Array.from(new Set(tasks.map(t => t.crop_name || 'N/A')));
 
   return (
     <div className="space-y-6 pb-20">
@@ -210,9 +233,15 @@ export default function FarmManagerTasksPage() {
           <div className="flex flex-wrap gap-3">
              <input type="text" placeholder="Search Worker" value={filterWorker} onChange={e => setFilterWorker(e.target.value)} className="bg-slate-900 border border-white/10 rounded-lg px-3 py-1.5 text-sm text-white focus:border-emerald-500 focus:outline-none" />
              <input type="text" placeholder="Search Task" value={filterTask} onChange={e => setFilterTask(e.target.value)} className="bg-slate-900 border border-white/10 rounded-lg px-3 py-1.5 text-sm text-white focus:border-emerald-500 focus:outline-none" />
-             <select value={filterCrop} onChange={e => setFilterCrop(e.target.value)} className="bg-slate-900 border border-white/10 rounded-lg px-3 py-1.5 text-sm text-white focus:border-emerald-500 focus:outline-none">
-                <option value="All">All Crops</option>
-                {uniqueCrops.map(c => <option key={c} value={c}>{c}</option>)}
+             {/* Filter by the kind of work rather than by individual crop, so
+                 livestock and disease tasks are reachable too - naming one crop
+                 hid every non-crop task. */}
+             <select value={filterType} onChange={e => setFilterType(e.target.value)} className="bg-slate-900 border border-white/10 rounded-lg px-3 py-1.5 text-sm text-white focus:border-emerald-500 focus:outline-none">
+                <option value="All">{t("All Task Types")}</option>
+                <option value="Crop">{t("Crop")}</option>
+                <option value="Livestock">{t("Livestock")}</option>
+                <option value="Disease">{t("Disease")}</option>
+                <option value="General">{t("General")}</option>
              </select>
              <select value={filterRisk} onChange={e => setFilterRisk(e.target.value)} className="bg-slate-900 border border-white/10 rounded-lg px-3 py-1.5 text-sm text-white focus:border-emerald-500 focus:outline-none">
                 <option value="All">All Risks</option>
@@ -220,8 +249,12 @@ export default function FarmManagerTasksPage() {
                 <option value="Medium">Medium Risk</option>
                 <option value="High">High Risk</option>
              </select>
-             <input type="date" value={filterDateFrom} onChange={e => setFilterDateFrom(e.target.value)} className="bg-slate-900 border border-white/10 rounded-lg px-3 py-1.5 text-sm text-white focus:border-emerald-500 focus:outline-none [color-scheme:dark]" />
-             <input type="date" value={filterDateTo} onChange={e => setFilterDateTo(e.target.value)} className="bg-slate-900 border border-white/10 rounded-lg px-3 py-1.5 text-sm text-white focus:border-emerald-500 focus:outline-none [color-scheme:dark]" />
+             <input type="date" value={filterDate} onChange={e => setFilterDate(e.target.value)} title={t("Submitted date")} className="bg-slate-900 border border-white/10 rounded-lg px-3 py-1.5 text-sm text-white focus:border-emerald-500 focus:outline-none [color-scheme:dark]" />
+             {filterDate && (
+               <button type="button" onClick={() => setFilterDate('')} className="rounded-lg px-2 text-sm font-semibold text-slate-400 transition hover:text-white">
+                 {t("Clear date")}
+               </button>
+             )}
           </div>
           <Button onClick={() => { setTaskPrefill({}); setShowModal(true); }} className="flex items-center gap-2 whitespace-nowrap">
             <FiPlus className="text-lg" /> {t("Assign Task")}
@@ -233,7 +266,7 @@ export default function FarmManagerTasksPage() {
               <tr>
                 <th className="px-4 py-3">{t("Worker")}</th>
                 <th className="px-4 py-3">{t("Task")}</th>
-                <th className="px-4 py-3">{t("Crop")}</th>
+                <th className="px-4 py-3">{t("Type")}</th>
                 <th className="px-4 py-3">{t("Shift")}</th>
                 <th className="px-4 py-3">{t("Submitted Date")}</th>
                 <th className="px-4 py-3">{t("Working Hours")}</th>
@@ -273,7 +306,16 @@ export default function FarmManagerTasksPage() {
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3">{task.crop_name || 'N/A'}</td>
+                    {/* Was crop-only, so every livestock task read 'N/A'. Shows
+                        the kind of work and what it is against. */}
+                    <td className="px-4 py-3">
+                      <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${TYPE_BADGES[getTaskType(task)]}`}>
+                        {t(getTaskType(task))}
+                      </span>
+                      <span className="mt-1 block text-xs text-slate-400">
+                        {task.crop_name || task.livestock_name || '—'}
+                      </span>
+                    </td>
                     <td className="px-4 py-3 capitalize">{task.session || 'morning'}</td>
                     <td className="px-4 py-3">{task.latest_update?.created_at ? new Date(task.latest_update.created_at).toLocaleString() : 'N/A'}</td>
                     <td className="px-4 py-3">{getWorkingHours(task)}</td>

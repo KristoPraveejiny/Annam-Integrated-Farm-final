@@ -19,7 +19,8 @@ import {
   getOrderHistory,
   getMarketplaceStats,
   getManagerOrders,
-  markOrderReceived
+  markOrderReceived,
+  cancelOrderByManager
 } from '../controllers/marketplaceController.js';
 
 const router = express.Router();
@@ -52,6 +53,7 @@ router.put('/manager/products/:id/approve', approveProduct);
 router.put('/manager/products/:id/reject', rejectProduct);
 router.get('/manager/orders', getManagerOrders);
 router.patch('/manager/orders/:id/received', markOrderReceived);
+router.patch('/manager/orders/:id/cancel', cancelOrderByManager);
 
 // Cart Routes
 router.post('/cart/add', addToCart);

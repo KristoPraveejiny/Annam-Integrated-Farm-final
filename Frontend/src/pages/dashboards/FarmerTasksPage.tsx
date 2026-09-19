@@ -29,6 +29,11 @@ export default function FarmerTasksPage() {
 
   const [notifications, setNotifications] = useState<any[]>([]);
 
+  const [filterTask, setFilterTask] = useState('');
+  const [filterType, setFilterType] = useState('All');
+  const [filterStatus, setFilterStatus] = useState('All');
+  const [filterDate, setFilterDate] = useState('');
+
   const fetchTasks = async () => {
     try {
       const tokenRaw = localStorage.getItem('token');
@@ -87,6 +92,41 @@ export default function FarmerTasksPage() {
     }
     return status;
   };
+
+  /**
+   * What kind of work a task is. Disease wins over crop, because a task raised
+   * from a disease report also carries a crop_cycle_id and the disease link is
+   * the more specific fact. Livestock tasks are not listed on this page - they
+   * have their own Livestock Updates screen.
+   */
+  const getTaskType = (task: any) => {
+    if (task.disease_report_id || task.disease_report) return 'Disease';
+    if (task.crop_cycle_id) return 'Crop';
+    return 'General';
+  };
+
+  const visibleTasks = tasks.filter((task) => {
+    if (filterTask) {
+      const haystack = `${task.title || ''} ${task.description || ''} ${task.crop_name || ''}`.toLowerCase();
+      if (!haystack.includes(filterTask.toLowerCase())) return false;
+    }
+    if (filterType !== 'All' && getTaskType(task) !== filterType) return false;
+    if (filterStatus !== 'All' && getDisplayStatus(task) !== filterStatus) return false;
+
+    // Every task belonging to the chosen day, not only submitted ones - a
+    // missed shift never gets submitted, and its due date is what places it.
+    if (filterDate) {
+      const days = [task.completed_at, task.shift_end_time, task.due_date]
+        .filter(Boolean)
+        .map((value: string) => new Date(value).toLocaleDateString('en-CA'));
+      if (days.length > 0 && !days.includes(filterDate)) return false;
+    }
+    return true;
+  });
+
+  // Built from the tasks actually assigned, so the dropdown never offers a
+  // status that would return an empty table.
+  const availableStatuses = Array.from(new Set(tasks.map((task) => getDisplayStatus(task)))).sort();
 
   const updateTaskStatus = async (taskId: string, status: string, cropCycleId?: string) => {
     try {
@@ -162,6 +202,47 @@ export default function FarmerTasksPage() {
 
 
       <Card title={t("Task List")} subtitle={t("Manage your ongoing tasks")}>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <input
+            type="text"
+            placeholder={t("Search Task")}
+            value={filterTask}
+            onChange={(e) => setFilterTask(e.target.value)}
+            className="rounded-lg border border-white/10 bg-slate-900 px-3 py-1.5 text-sm text-white focus:border-emerald-500 focus:outline-none"
+          />
+          <select value={filterType} onChange={(e) => setFilterType(e.target.value)} className="rounded-lg border border-white/10 bg-slate-900 px-3 py-1.5 text-sm text-white focus:border-emerald-500 focus:outline-none">
+            <option value="All">{t("All Task Types")}</option>
+            <option value="Crop">{t("Crop")}</option>
+            <option value="Disease">{t("Disease")}</option>
+            <option value="General">{t("General")}</option>
+          </select>
+          <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="rounded-lg border border-white/10 bg-slate-900 px-3 py-1.5 text-sm capitalize text-white focus:border-emerald-500 focus:outline-none">
+            <option value="All">{t("All Statuses")}</option>
+            {availableStatuses.map((status) => (
+              <option key={status} value={status}>{String(status).replace(/_/g, ' ')}</option>
+            ))}
+          </select>
+          <input
+            type="date"
+            value={filterDate}
+            onChange={(e) => setFilterDate(e.target.value)}
+            title={t("Due date")}
+            className="rounded-lg border border-white/10 bg-slate-900 px-3 py-1.5 text-sm text-white [color-scheme:dark] focus:border-emerald-500 focus:outline-none"
+          />
+          {(filterTask || filterType !== 'All' || filterStatus !== 'All' || filterDate) && (
+            <button
+              type="button"
+              onClick={() => { setFilterTask(''); setFilterType('All'); setFilterStatus('All'); setFilterDate(''); }}
+              className="rounded-lg px-2 text-sm font-semibold text-slate-400 transition hover:text-white"
+            >
+              {t("Clear filters")}
+            </button>
+          )}
+          <span className="ml-auto text-xs text-slate-400">
+            {visibleTasks.length} / {tasks.length} {t("tasks")}
+          </span>
+        </div>
+
         <div className="overflow-x-auto rounded-2xl border border-white/10 shadow-xl mt-4">
           <table className="min-w-full text-left text-sm text-slate-300">
             <thead className="bg-slate-900/90 text-white font-semibold">
@@ -177,10 +258,12 @@ export default function FarmerTasksPage() {
             <tbody className="divide-y divide-white/5 bg-slate-950/60">
               {loading ? (
                 <tr><td colSpan={6} className="px-6 py-4 text-center">{t("Loading tasks...")}</td></tr>
-              ) : tasks.length === 0 ? (
-                <tr><td colSpan={6} className="px-6 py-4 text-center">{t("No tasks assigned.")}</td></tr>
+              ) : visibleTasks.length === 0 ? (
+                <tr><td colSpan={6} className="px-6 py-4 text-center">
+                  {tasks.length === 0 ? t("No tasks assigned.") : t("No tasks match these filters.")}
+                </td></tr>
               ) : (
-                tasks.map(task => (
+                visibleTasks.map(task => (
                   <tr key={task.id} className="hover:bg-white/5 transition-colors">
                     <td className="px-6 py-4 font-bold text-white">
                       {t(task.title)}

@@ -283,6 +283,19 @@ export async function sendOrderCompletedEmail(customerEmail, orderDetails) {
   return sendEmail({ to: customerEmail, subject, text: html.replace(/<[^>]+>/g, ''), html });
 }
 
+export async function sendOrderCancelledEmail(customerEmail, orderDetails) {
+  const subject = 'Your Order Has Been Cancelled';
+  const html = `
+    <h2>Order Cancelled</h2>
+    <p>Your order <strong>${orderDetails.orderNumber}</strong> has been cancelled by the farm manager.</p>
+    <ul>
+      <li><strong>Cancelled At:</strong> ${new Date(orderDetails.cancelledAt).toLocaleString()}</li>
+    </ul>
+    <p>If you believe this was a mistake, please contact the farm directly.</p>
+  `;
+  return sendEmail({ to: customerEmail, subject, text: html.replace(/<[^>]+>/g, ''), html });
+}
+
 export async function sendStockReductionEmail(customerEmail, stockDetails) {
   const subject = `Stock Update: ${stockDetails.productName}`;
   const html = `

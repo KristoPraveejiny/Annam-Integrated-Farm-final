@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '../../utils/apiFetch';
 import { notifyError, notifySuccess } from '../../utils/notifications';
+import { MyFeedingTasks } from '../../components/livestock/MyFeedingTasks';
 
 export default function FarmerLivestockUpdatesPage() {
   const { t } = useTranslation();
@@ -96,6 +97,10 @@ export default function FarmerLivestockUpdatesPage() {
         <Card title={t("Completed")}><p className="mt-2 text-4xl font-black text-white">{completedCount}</p></Card>
         <Card title={t("Rework / Overdue")}><p className="mt-2 text-4xl font-black text-white">{overdueCount}</p></Card>
       </div>
+
+      {/* Completing a feeding creates a livestock task in the manager's review
+          queue, so it lands in the Livestock Task List below - refresh both. */}
+      <MyFeedingTasks onCompleted={fetchTasks} />
 
       <Card title={t("Livestock Task List")} subtitle={t("Manage your assigned livestock tasks")}>
         <div className="overflow-x-auto rounded-2xl border border-white/10 shadow-xl mt-4">

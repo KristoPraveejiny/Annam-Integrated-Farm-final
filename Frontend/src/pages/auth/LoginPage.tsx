@@ -3,8 +3,10 @@ import { useState, useEffect } from 'react';
 import type { InputHTMLAttributes } from 'react';
 import { AuthLayout } from './AuthLayout';
 import { Button } from '../../components/ui/Button';
+import { PasswordInput } from '../../components/ui/PasswordInput';
 import { useTranslation } from 'react-i18next';
 import { notifyError } from '../../utils/notifications';
+import { markSessionActive } from '../../utils/auth';
 
 import { sendLoginOtp, verifyLoginOtp } from '../../api/auth';
 
@@ -157,6 +159,9 @@ export default function LoginPage() {
         if (response.user) {
           localStorage.setItem('user', JSON.stringify(response.user));
         }
+        // Ties the session to this browser session, so closing the browser signs
+        // the user out instead of leaving the token good indefinitely.
+        markSessionActive();
         // A customer sent here mid-purchase (e.g. from a scanned product page)
         // goes back to what they were buying rather than to their dashboard.
         // replace: true drops /login out of the history stack, so pressing Back
@@ -264,14 +269,16 @@ function FormAlert({ message }: { message: string }) {
 }
 
 function AuthField({ label, error, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string }) {
+  const inputProps = {
+    ...props,
+    'aria-invalid': Boolean(error),
+    className: `farm-input ${error ? '!border-rose-400/70' : ''}`,
+  };
+
   return (
     <label className="block">
       <span className="mb-2 block text-sm font-semibold text-white/80">{label}</span>
-      <input
-        {...props}
-        aria-invalid={Boolean(error)}
-        className={`farm-input ${error ? '!border-rose-400/70' : ''}`}
-      />
+      {props.type === 'password' ? <PasswordInput {...inputProps} /> : <input {...inputProps} />}
       {error ? <span className="mt-1.5 block text-xs font-semibold text-rose-300">{error}</span> : null}
     </label>
   );

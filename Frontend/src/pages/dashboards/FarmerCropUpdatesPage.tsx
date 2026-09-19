@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { SectionHeading } from '../../components/ui/SectionHeading';
-import { FiCheckCircle, FiUploadCloud, FiSearch, FiLayers, FiDroplet } from 'react-icons/fi';
+import { FiCheckCircle, FiUploadCloud, FiSearch, FiLayers, FiDroplet, FiFileText } from 'react-icons/fi';
 import { useTranslation } from 'react-i18next';
 import { notifyError, notifySuccess, notifyWarning } from '../../utils/notifications';
 
@@ -31,6 +31,60 @@ export default function FarmerCropUpdatesPage() {
   const [diseaseSeverity, setDiseaseSeverity] = useState('Low');
   const [affectedPlants, setAffectedPlants] = useState('');
   const [pastReports, setPastReports] = useState<any[]>([]);
+
+  /**
+   * The three lists the Disease Reporting tab needs. Kept apart from the task
+   * fetching below so it can be re-run cheaply when the tab is opened - the task
+   * evidence/review fan-out is expensive and irrelevant here.
+   *
+   * Each response is checked on its own: a failure in one must not blank the
+   * others, and it has to be reported rather than swallowed. Silently skipping a
+   * failed /api/crops is what makes an empty crop dropdown look like bad data
+   * instead of a broken request.
+   */
+  const loadDiseaseFormData = useCallback(async () => {
+    const tokenRaw = localStorage.getItem('token');
+    const token = tokenRaw && tokenRaw.startsWith('"') ? tokenRaw.slice(1, -1) : tokenRaw;
+    const auth = { headers: { Authorization: `Bearer ${token}` } };
+
+    try {
+      const cropsRes = await fetch('/api/crops', auth);
+      if (cropsRes.ok) {
+        const cropsData = await cropsRes.json();
+        // crop_cycles.status is a lowercase Postgres enum ('growing', 'harvested',
+        // ...), so comparing against 'Harvested' never matched and nothing was
+        // ever filtered out. is_historical marks back-filled past seasons.
+        const active = cropsData.filter((c: any) =>
+          String(c.status || '').trim().toLowerCase() !== 'harvested' && !c.is_historical
+        );
+        setActiveCrops(active);
+      } else {
+        notifyError(t('Could not load crops. Please try again.'));
+      }
+    } catch (err) {
+      console.error('Failed to fetch crops', err);
+      notifyError(t('Could not load crops. Please try again.'));
+    }
+
+    try {
+      const fieldsRes = await fetch('/api/fields/farm/default', auth);
+      if (fieldsRes.ok) {
+        setFields(await fieldsRes.json());
+      } else {
+        notifyError(t('Could not load fields. Please try again.'));
+      }
+    } catch (err) {
+      console.error('Failed to fetch fields', err);
+      notifyError(t('Could not load fields. Please try again.'));
+    }
+
+    try {
+      const reportsRes = await fetch('/api/disease-reports', auth);
+      if (reportsRes.ok) setPastReports(await reportsRes.json());
+    } catch (err) {
+      console.error('Failed to fetch disease reports', err);
+    }
+  }, [t]);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -66,35 +120,20 @@ export default function FarmerCropUpdatesPage() {
           setTaskDetails(Object.fromEntries(detailEntries));
         }
         setUpdatesLoading(false);
-
-        // Fetch crops
-        const cropsRes = await fetch('/api/crops', { headers: { Authorization: `Bearer ${token}` } });
-        if (cropsRes.ok) {
-          const cropsData = await cropsRes.json();
-          const active = cropsData.filter((c: any) => c.status !== 'Harvested');
-          setActiveCrops(active);
-        }
-        
-        // Fetch fields
-        const fieldsRes = await fetch('/api/fields/farm/default', { headers: { Authorization: `Bearer ${token}` } });
-        if (fieldsRes.ok) {
-          const fieldsData = await fieldsRes.json();
-          setFields(fieldsData);
-        }
-        
-        // Fetch past reports
-        const reportsRes = await fetch('/api/disease-reports', { headers: { Authorization: `Bearer ${token}` } });
-        if (reportsRes.ok) {
-           const reportsData = await reportsRes.json();
-           setPastReports(reportsData);
-        }
       } catch (err) {
         console.error('Failed to fetch data', err);
         setUpdatesLoading(false);
       }
     };
     fetchData();
-  }, []);
+    loadDiseaseFormData();
+  }, [loadDiseaseFormData]);
+
+  // Re-run whenever the Disease tab is opened, so a crop the manager added after
+  // this page loaded shows up without the farmer having to reload the browser.
+  useEffect(() => {
+    if (activeTab === 'disease') loadDiseaseFormData();
+  }, [activeTab, loadDiseaseFormData]);
 
   useEffect(() => {
     if (selectedDiseaseField) {
@@ -310,6 +349,11 @@ export default function FarmerCropUpdatesPage() {
                       <option key={c.id} value={c.id}>{c.crop_name}</option>
                     ))}
                   </select>
+                  {selectedDiseaseField && diseaseCrops.length === 0 && (
+                    <span className="mt-2 block text-xs text-amber-400">
+                      {t("No active crops in this field. Ask your farm manager to assign a crop to it.")}
+                    </span>
+                  )}
                 </label>
               </div>
               
@@ -421,6 +465,23 @@ export default function FarmerCropUpdatesPage() {
                       <div className="bg-emerald-900/30 border border-emerald-500/30 p-3 rounded-lg mb-2">
                         <p className="text-xs text-emerald-400 font-semibold mb-1">Manager Feedback & AI Results:</p>
                         <p className="text-sm text-slate-300 whitespace-pre-line">{report.manager_notes}</p>
+                      </div>
+                    )}
+                    {/* Gated on its own, not on manager_notes: the manager can attach a
+                        PDF without typing notes, and that report must still show the link.
+                        The path is relative so it works over the LAN too - /uploads is
+                        proxied to the Node backend. */}
+                    {report.report_pdf_url && (
+                      <div className="bg-emerald-900/30 border border-emerald-500/30 p-3 rounded-lg mb-2">
+                        <p className="text-xs text-emerald-400 font-semibold mb-1">{t("AI Detection Report")}</p>
+                        <a
+                          href={report.report_pdf_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-400 hover:underline"
+                        >
+                          <FiFileText /> {report.report_pdf_name || t("Open AI detection report")}
+                        </a>
                       </div>
                     )}
                     <div className="text-xs text-slate-500 text-right">

@@ -90,6 +90,67 @@ export async function addCrop(req, res) {
   }
 }
 
+// PUT /api/crops/:id - update a crop cycle for the user's farm
+export async function updateCrop(req, res) {
+  try {
+    const userId = req.user.userId;
+    const farmId = await getDefaultFarmId(userId);
+    const { id } = req.params;
+    const {
+      crop_name,
+      variety,
+      block_id,
+      field_id,
+      planting_date,
+      expected_harvest_date,
+      season,
+      expected_yield,
+      yield_unit,
+      notes
+    } = req.body;
+
+    if (!crop_name || !planting_date) {
+      return res.status(400).json({ error: 'crop_name and planting_date are required' });
+    }
+
+    const result = await pool.query(
+      `UPDATE crop_cycles
+          SET crop_name = $1, variety = $2, block_id = $3, field_id = $4, planting_date = $5,
+              expected_harvest_date = $6, season = $7, expected_yield = $8, yield_unit = $9, notes = $10
+        WHERE id = $11 AND farm_id = $12
+        RETURNING id`,
+      [
+        crop_name,
+        variety || null,
+        block_id || null,
+        field_id || null,
+        planting_date,
+        expected_harvest_date || null,
+        season || null,
+        expected_yield || null,
+        yield_unit || null,
+        notes || null,
+        id,
+        farmId
+      ]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: 'Crop not found' });
+    }
+
+    // The planting date drives the projected harvest window, so recompute it the
+    // same way addCrop does rather than leaving stale figures behind.
+    await calculateHarvestForCrop(id);
+
+    const updated = await pool.query(`SELECT * FROM crop_cycles WHERE id = $1`, [id]);
+    res.json({ message: 'Crop updated', crop: updated.rows[0] });
+  } catch (err) {
+    console.error('Error updating crop:', err);
+    res.status(500).json({ error: 'Failed to update crop', details: err.message });
+  }
+}
+
 // DELETE /api/crops/:id â€“ delete a crop cycle for the user's farm
 export async function deleteCrop(req, res) {
   try {

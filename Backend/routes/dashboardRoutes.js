@@ -28,9 +28,23 @@ router.get('/overview', verifyToken, async (req, res) => {
       safeCount(`SELECT COUNT(*)::int AS count FROM farm_fields WHERE farm_id = $1 AND LOWER(COALESCE(status::text, '')) IN ('active', 'open', 'available')`, 'count', [farmId]),
       safeCount(`SELECT COUNT(*)::int AS count FROM farm_fields WHERE farm_id = $1 AND LOWER(COALESCE(status::text, '')) NOT IN ('active', 'open', 'available')`, 'count', [farmId]),
       safeCount(`SELECT COUNT(DISTINCT u.id)::int AS count FROM app_users u JOIN farm_memberships fm ON fm.user_id = u.id WHERE fm.farm_id = $1 AND LOWER(u.role::text) IN ('worker', 'farmer')`, 'count', [farmId]),
-      safeCount(`SELECT COUNT(DISTINCT u.id)::int AS count FROM app_users u JOIN farm_memberships fm ON fm.user_id = u.id WHERE fm.farm_id = $1 AND LOWER(u.role::text) = 'customer'`, 'count', [farmId]),
+      // Customers are buyers, not farm staff - none of them has a
+      // farm_memberships row, so joining against it always returned 0. Counted
+      // platform-wide instead, unlike Farmers above which is farm scoped.
+      safeCount(`SELECT COUNT(*)::int AS count FROM app_users WHERE LOWER(role::text) = 'customer'`, 'count', []),
       safeCount(`SELECT COUNT(*)::int AS count FROM products WHERE farm_id = $1`, 'count', [farmId]),
-      safeCount(`SELECT COUNT(*)::int AS count FROM orders WHERE farm_id = $1`, 'count', [farmId]),
+      // orders.farm_id is not populated at checkout, so filtering on it alone
+      // reported 0 while orders for this farm's products existed. Matched
+      // through the line items as well, and de-duplicated with DISTINCT.
+      safeCount(
+        `SELECT COUNT(DISTINCT o.id)::int AS count
+           FROM orders o
+           LEFT JOIN order_items oi ON oi.order_id = o.id
+           LEFT JOIN products p ON p.id = oi.product_id
+          WHERE o.farm_id = $1 OR p.farm_id = $1`,
+        'count',
+        [farmId],
+      ),
       safeCount(`SELECT COUNT(*)::int AS count FROM livestock_animals WHERE farm_id = $1`, 'count', [farmId]),
       safeCount(`SELECT COUNT(*)::int AS count FROM livestock_animals WHERE farm_id = $1 AND LOWER(COALESCE(health_status::text, '')) = 'healthy'`, 'count', [farmId]),
       safeCount(`SELECT COUNT(*)::int AS count FROM livestock_animals WHERE farm_id = $1 AND LOWER(COALESCE(health_status::text, '')) IN ('watch', 'treatment')`, 'count', [farmId]),

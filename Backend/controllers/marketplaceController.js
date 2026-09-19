@@ -5,6 +5,7 @@ import {
   sendNewOrderEmail,
   sendOrderStatusEmail,
   sendOrderCompletedEmail,
+  sendOrderCancelledEmail,
   sendStockReductionEmail
 } from '../services/emailService.js';
 import {
@@ -905,8 +906,12 @@ export const markOrderReceived = async (req, res) => {
       return res.status(403).json({ error: 'This order does not belong to your farm.' });
     }
 
+    if (['completed', 'cancelled'].includes(orderCheck.rows[0].status)) {
+      return res.status(400).json({ error: `Order is already ${orderCheck.rows[0].status}.` });
+    }
+
     const result = await pool.query(
-      `UPDATE orders 
+      `UPDATE orders
        SET status = 'completed',
            payment_status = CASE WHEN payment_status = 'authorized' THEN 'paid' ELSE payment_status END,
            delivered_at = NOW(),
@@ -938,6 +943,71 @@ export const markOrderReceived = async (req, res) => {
     res.json({ message: 'Order marked as received and completed.', order: result.rows[0] });
   } catch (error) {
     console.error('Error in markOrderReceived:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+export const cancelOrderByManager = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const manager_id = req.user.userId;
+
+    const farmRes = await pool.query('SELECT farm_id FROM farm_memberships WHERE user_id = $1 LIMIT 1', [manager_id]);
+    const farm_id = farmRes.rows.length > 0 ? farmRes.rows[0].farm_id : null;
+
+    if (!farm_id) {
+      return res.status(400).json({ error: 'Manager does not belong to any farm.' });
+    }
+
+    const orderCheck = await pool.query(
+      'SELECT id, status, farm_id FROM orders WHERE id = $1 LIMIT 1',
+      [id]
+    );
+
+    if (orderCheck.rows.length === 0) {
+      return res.status(404).json({ error: 'Order not found.' });
+    }
+
+    if (orderCheck.rows[0].farm_id && orderCheck.rows[0].farm_id !== farm_id) {
+      return res.status(403).json({ error: 'This order does not belong to your farm.' });
+    }
+
+    if (['completed', 'cancelled'].includes(orderCheck.rows[0].status)) {
+      return res.status(400).json({ error: `Order is already ${orderCheck.rows[0].status}.` });
+    }
+
+    // The advance stays recorded as paid - it is treated as a forfeited deposit.
+    const result = await pool.query(
+      `UPDATE orders
+       SET status = 'cancelled',
+           cancelled_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
+      [id]
+    );
+
+    try {
+      const customerRes = await pool.query(
+        `SELECT email
+         FROM app_users
+         WHERE id = (SELECT customer_user_id FROM orders WHERE id = $1)`,
+        [id]
+      );
+
+      if (customerRes.rows.length > 0 && customerRes.rows[0].email) {
+        await sendOrderCancelledEmail(customerRes.rows[0].email, {
+          orderNumber: result.rows[0].order_number,
+          cancelledAt: result.rows[0].cancelled_at || new Date().toISOString(),
+        });
+      }
+    } catch (emailErr) {
+      console.error('Failed to send order cancelled email:', emailErr);
+    }
+
+    res.json({ message: 'Order cancelled.', order: result.rows[0] });
+  } catch (error) {
+    console.error('Error in cancelOrderByManager:', error);
     res.status(500).json({ error: 'Internal server error' });
   }
 };

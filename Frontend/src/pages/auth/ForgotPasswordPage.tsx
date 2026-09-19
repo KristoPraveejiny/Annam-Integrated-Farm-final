@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import type { InputHTMLAttributes } from 'react';
 import { AuthLayout } from './AuthLayout';
 import { Button } from '../../components/ui/Button';
+import { PasswordInput } from '../../components/ui/PasswordInput';
 import { confirmPasswordReset, sendPasswordResetOtp } from '../../api/auth';
 import { useTranslation } from 'react-i18next';
 
@@ -102,7 +103,9 @@ function AuthField({ label, ...props }: InputHTMLAttributes<HTMLInputElement> & 
   return (
     <label className="block">
       <span className="mb-2 block text-sm font-semibold text-white/80">{label}</span>
-      <input {...props} className="farm-input" />
+      {props.type === 'password'
+        ? <PasswordInput {...props} className="farm-input" />
+        : <input {...props} className="farm-input" />}
     </label>
   );
 }

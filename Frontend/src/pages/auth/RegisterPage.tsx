@@ -2,6 +2,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import type { InputHTMLAttributes } from 'react';
 import { AuthLayout } from './AuthLayout';
 import { Button } from '../../components/ui/Button';
+import { PasswordInput } from '../../components/ui/PasswordInput';
+import { TermsModal } from '../../components/ui/TermsModal';
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { notifyError, notifySuccess } from '../../utils/notifications';
@@ -13,6 +15,17 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Self-registration is limited to these roles; Super Admin and Farm Manager
 // accounts are created by an administrator.
 const SELECTABLE_ROLES = ['Farmer', 'Customer'] as const;
+
+// The single source of truth for password strength: the checklist below the field and
+// the submit-time validation both read this list, so what the user is told to do and
+// what is actually enforced cannot drift apart.
+const PASSWORD_RULES = [
+  { id: 'length', label: 'Between 8 and 12 characters', test: (v: string) => v.length >= 8 && v.length <= 12 },
+  { id: 'upper', label: 'One uppercase letter (A-Z)', test: (v: string) => /[A-Z]/.test(v) },
+  { id: 'lower', label: 'One lowercase letter (a-z)', test: (v: string) => /[a-z]/.test(v) },
+  { id: 'number', label: 'One number (0-9)', test: (v: string) => /\d/.test(v) },
+  { id: 'special', label: 'One special character (!@#$...)', test: (v: string) => /[^A-Za-z0-9]/.test(v) },
+] as const;
 
 export default function RegisterPage() {
   const { t } = useTranslation();
@@ -30,6 +43,8 @@ export default function RegisterPage() {
   const [otpExpired, setOtpExpired] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState('');
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [showTerms, setShowTerms] = useState(false);
 
   // Start timer after OTP is sent
   const startOtpTimer = () => {
@@ -96,16 +111,18 @@ export default function RegisterPage() {
 
     if (!password) {
       nextErrors.password = t('Password is required');
-    } else if (password.length < 8 || password.length > 12) {
-      nextErrors.password = t('Password must be between 8 and 12 characters');
-    } else if (!/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/\d/.test(password) || !/[^A-Za-z0-9]/.test(password)) {
-      nextErrors.password = t('Password must include an uppercase letter, a lowercase letter, a number, and a special character');
+    } else if (PASSWORD_RULES.some(rule => !rule.test(password))) {
+      nextErrors.password = t('Password does not meet all the requirements listed below');
     }
 
     if (!confirmPassword) {
       nextErrors.confirmPassword = t('Please confirm your password');
     } else if (password !== confirmPassword) {
       nextErrors.confirmPassword = t('Passwords do not match');
+    }
+
+    if (!acceptedTerms) {
+      nextErrors.terms = t('You must accept the Terms & Conditions to register');
     }
 
     setErrors(nextErrors);
@@ -250,7 +267,14 @@ export default function RegisterPage() {
               aria-required="true"
               name="role"
               value={role}
-              onChange={e => { setRole(e.target.value); clearError('role'); setFormError(''); }}
+              onChange={e => {
+                setRole(e.target.value);
+                // Farmer and Customer terms differ, so an acceptance made against the
+                // previous role cannot carry over.
+                setAcceptedTerms(false);
+                clearError('role');
+                setFormError('');
+              }}
               className={`farm-input bg-white/6 ${errors.role ? '!border-rose-400/70' : ''}`}
             >
               {SELECTABLE_ROLES.map(option => (
@@ -266,6 +290,7 @@ export default function RegisterPage() {
             placeholder={t("••••••••")}
             value={password}
             onChange={e => { setPassword(e.target.value); clearError('password'); setFormError(''); }}
+            aria-describedby="password-requirements"
             maxLength={12}
             error={errors.password}
           />
@@ -279,6 +304,29 @@ export default function RegisterPage() {
             maxLength={12}
             error={errors.confirmPassword}
           />
+          <PasswordChecklist value={password} />
+          <div className="sm:col-span-2">
+            <label className="flex items-start gap-3 text-sm text-white/80">
+              <input
+                type="checkbox"
+                checked={acceptedTerms}
+                onChange={e => { setAcceptedTerms(e.target.checked); clearError('terms'); setFormError(''); }}
+                className="mt-0.5 h-4 w-4 shrink-0 rounded border-white/30 bg-white/10 accent-emerald-500"
+              />
+              <span>
+                {t('I have read and agree to the')}{' '}
+                <button
+                  type="button"
+                  onClick={() => setShowTerms(true)}
+                  className="font-semibold text-emerald-200 underline underline-offset-2 hover:text-emerald-100"
+                >
+                  {t(role)} {t('Terms & Conditions')}
+                </button>
+                <RequiredMark />
+              </span>
+            </label>
+            {errors.terms ? <span className="mt-1.5 block text-xs font-semibold text-rose-300">{errors.terms}</span> : null}
+          </div>
           <div className="sm:col-span-2">
             <Button className="w-full" type="submit" disabled={isLoading}>
               {isLoading ? t('Sending OTP...') : t('Sign Up')}
@@ -329,7 +377,50 @@ export default function RegisterPage() {
           </div>
         </form>
       )}
+
+      <TermsModal
+        open={showTerms}
+        role={role}
+        onClose={() => setShowTerms(false)}
+        onAccept={() => {
+          setAcceptedTerms(true);
+          clearError('terms');
+          setShowTerms(false);
+        }}
+      />
     </AuthLayout>
+  );
+}
+
+// Shows the password rules up front and ticks each one off as it is satisfied, so the
+// user is not left guessing until a failed submit tells them what was wrong.
+function PasswordChecklist({ value }: { value: string }) {
+  const { t } = useTranslation();
+  return (
+    <div
+      id="password-requirements"
+      className="sm:col-span-2 rounded-2xl border border-white/15 bg-white/5 px-4 py-3"
+    >
+      <p className="text-xs font-semibold uppercase tracking-wide text-white/60">
+        {t('Password must contain')}
+      </p>
+      <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
+        {PASSWORD_RULES.map(rule => {
+          const met = rule.test(value);
+          return (
+            <li
+              key={rule.id}
+              className={`flex items-center gap-2 text-xs font-medium ${met ? 'text-emerald-200' : 'text-white/60'}`}
+            >
+              <span aria-hidden="true" className="w-3 text-center">{met ? '✓' : '•'}</span>
+              <span>{t(rule.label)}</span>
+              {/* Colour alone must not carry the pass/fail signal. */}
+              <span className="sr-only">{met ? t('(met)') : t('(not met yet)')}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
@@ -353,19 +444,21 @@ function RequiredMark() {
 }
 
 function AuthField({ label, error, required, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string }) {
+  const inputProps = {
+    ...props,
+    required,
+    'aria-required': required,
+    'aria-invalid': Boolean(error),
+    className: `farm-input ${error ? '!border-rose-400/70' : ''}`,
+  };
+
   return (
     <label className="block">
       <span className="mb-2 block text-sm font-semibold text-white/80">
         {label}
         {required ? <RequiredMark /> : null}
       </span>
-      <input
-        {...props}
-        required={required}
-        aria-required={required}
-        aria-invalid={Boolean(error)}
-        className={`farm-input ${error ? '!border-rose-400/70' : ''}`}
-      />
+      {props.type === 'password' ? <PasswordInput {...inputProps} /> : <input {...inputProps} />}
       {error ? <span className="mt-1.5 block text-xs font-semibold text-rose-300">{error}</span> : null}
     </label>
   );

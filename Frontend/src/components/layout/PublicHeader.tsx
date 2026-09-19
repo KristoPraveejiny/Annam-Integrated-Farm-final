@@ -1,7 +1,8 @@
+import { useEffect, useState } from 'react';
 import { Button } from '../ui/Button';
 import { useTranslation } from 'react-i18next';
 import { FiGlobe, FiChevronDown, FiArrowLeft } from 'react-icons/fi';
-import { dashboardPathForRole, getStoredUser, isLoggedIn } from '../../utils/auth';
+import { dashboardPathForRole, getCurrentRole, isLoggedIn } from '../../utils/auth';
 
 type PublicHeaderProps = {
   active?: 'home' | 'about' | 'marketplace' | 'contact';
@@ -17,8 +18,22 @@ export function PublicHeader({ active }: PublicHeaderProps) {
 
   // A signed-in visitor reaching a public page (typically the marketplace from
   // their sidebar) gets a way back instead of Login/Register.
-  const signedIn = isLoggedIn();
-  const dashboardHref = dashboardPathForRole(getStoredUser()?.role);
+  // Held in state and re-checked on focus/storage events so a logout in another
+  // tab, or a token that expired while the tab sat open, flips this back to
+  // Login without needing a manual reload.
+  const [signedIn, setSignedIn] = useState(() => isLoggedIn());
+
+  useEffect(() => {
+    const sync = () => setSignedIn(isLoggedIn());
+    window.addEventListener('storage', sync);
+    window.addEventListener('focus', sync);
+    return () => {
+      window.removeEventListener('storage', sync);
+      window.removeEventListener('focus', sync);
+    };
+  }, []);
+
+  const dashboardHref = dashboardPathForRole(getCurrentRole());
 
   const handleLanguageChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     i18n.changeLanguage(e.target.value);

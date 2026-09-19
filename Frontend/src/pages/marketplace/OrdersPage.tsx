@@ -1,16 +1,36 @@
 import { useState, useEffect } from 'react';
-import { getOrderHistory, getManagerOrders, markOrderReceived } from '../../api/marketplace';
+import { getOrderHistory, getManagerOrders, markOrderReceived, cancelManagerOrder } from '../../api/marketplace';
 import { Card } from '../../components/ui/Card';
 import { SectionHeading } from '../../components/ui/SectionHeading';
-import { FiBox, FiDollarSign, FiCheckCircle } from 'react-icons/fi';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { FiBox, FiDollarSign, FiCheckCircle, FiXCircle } from 'react-icons/fi';
 import { useTranslation } from 'react-i18next';
 import { notifyError, notifySuccess } from '../../utils/notifications';
+
+const statusPillClass = (status: string) => {
+  switch (status) {
+    case 'completed':
+    case 'delivered':
+      return 'bg-emerald-100 text-emerald-800';
+    case 'cancelled':
+    case 'refunded':
+      return 'bg-rose-100 text-rose-800';
+    case 'pending':
+      return 'bg-amber-100 text-amber-800';
+    default:
+      return 'bg-blue-100 text-blue-800';
+  }
+};
+
+// An order that is completed or cancelled is settled - no manager action left.
+const isSettled = (status: string) => status === 'completed' || status === 'cancelled';
 
 export default function OrdersPage({ role }: { role: 'customer' | 'farm-manager' }) {
   const { t } = useTranslation();
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
 
   useEffect(() => {
     fetchOrders();
@@ -37,6 +57,24 @@ export default function OrdersPage({ role }: { role: 'customer' | 'farm-manager'
     } catch (err) {
       console.error(err);
       notifyError('Failed to update order status.');
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const handleCancelOrder = async () => {
+    const id = cancelTargetId;
+    if (!id) return;
+
+    setCancelTargetId(null);
+    try {
+      setUpdatingId(id);
+      await cancelManagerOrder(id);
+      await fetchOrders();
+      notifySuccess('Order cancelled.');
+    } catch (err) {
+      console.error(err);
+      notifyError('Failed to cancel the order.');
     } finally {
       setUpdatingId(null);
     }
@@ -86,7 +124,7 @@ export default function OrdersPage({ role }: { role: 'customer' | 'farm-manager'
                     <p className="text-base font-bold text-slate-900">Rs. {Number(order.total_amount).toFixed(2)}</p>
                   </div>
                   <div className="flex flex-col items-start sm:items-end gap-2">
-                    <span className="inline-flex px-3 py-1 text-xs font-semibold rounded-full bg-blue-100 text-blue-800">
+                    <span className={`inline-flex px-3 py-1 text-xs font-semibold rounded-full ${statusPillClass(order.status)}`}>
                       Status: {order.status}
                     </span>
                   </div>
@@ -147,8 +185,16 @@ export default function OrdersPage({ role }: { role: 'customer' | 'farm-manager'
                             )}
                           </div>
                         </div>
-                        {role === 'farm-manager' && (
-                          <div className="mt-3 flex justify-end">
+                        {role === 'farm-manager' && !isSettled(order.status) && (
+                          <div className="mt-3 flex flex-wrap justify-end gap-2">
+                            <button
+                              onClick={() => setCancelTargetId(order.id)}
+                              disabled={updatingId === order.id}
+                              className="inline-flex items-center gap-2 rounded-2xl border border-rose-300 bg-white px-3 py-2 text-sm font-semibold text-rose-700 transition-colors hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              <FiXCircle />
+                              {updatingId === order.id ? 'Updating...' : 'Cancel Order'}
+                            </button>
                             <button
                               onClick={() => handleMarkReceived(order.id)}
                               disabled={updatingId === order.id}
@@ -178,6 +224,17 @@ export default function OrdersPage({ role }: { role: 'customer' | 'farm-manager'
           })}
         </div>
       )}
+
+      <ConfirmDialog
+        open={cancelTargetId !== null}
+        title="Cancel this order?"
+        description="The customer will be notified by email and the advance payment stays recorded as paid. This cannot be undone."
+        confirmLabel="Cancel Order"
+        cancelLabel="Keep Order"
+        destructive
+        onConfirm={handleCancelOrder}
+        onCancel={() => setCancelTargetId(null)}
+      />
     </div>
   );
 }

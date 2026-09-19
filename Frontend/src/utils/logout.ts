@@ -1,3 +1,5 @@
+import { SESSION_ACTIVE_KEY } from './auth';
+
 /**
  * Clears the local session. Shared by the sidebar Logout entry and the header
  * user menu so the two can never drift apart.
@@ -23,5 +25,12 @@ export async function clearSession() {
   } finally {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
+    try {
+      sessionStorage.removeItem(SESSION_ACTIVE_KEY);
+      sessionStorage.removeItem('redirectAfterLogin');
+      sessionStorage.removeItem('pendingPayhereCheckout');
+    } catch {
+      // Storage unavailable (private mode): the localStorage clear is what matters.
+    }
   }
 }

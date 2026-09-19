@@ -27,6 +27,49 @@ const HARVEST_STATUS_STYLES: Record<string, { label: string; dot: string; bg: st
   maturing: { label: 'Maturing', dot: 'bg-indigo-400', bg: 'bg-indigo-500/10', border: 'border-indigo-500/20', text: 'text-indigo-300' },
 };
 
+// A blank crop form. Defined once because the modal is reset from four places, and a
+// key spelled differently in one of them (field_id vs block_id) silently loses a value.
+const EMPTY_CROP = {
+  crop_name: '', variety: '', field_id: '', planting_date: '', expected_harvest_date: '',
+  season: '', expected_yield: '', yield_unit: 'kg', notes: '',
+};
+
+const cropInputClass = (error?: string) =>
+  `w-full bg-slate-800 text-white p-2 rounded border ${error ? 'border-rose-400/70' : 'border-white/10'}`;
+
+// Labels every control in the crop modal. The two date pickers in particular were
+// distinguishable only by a hover tooltip, which is invisible on touch devices.
+function CropFormField({
+  label, required, error, hint, className = '', children,
+}: {
+  label: string;
+  required?: boolean;
+  error?: string;
+  hint?: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className={`block ${className}`}>
+      <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-300">
+        {label}
+        {required ? (
+          <>
+            <span aria-hidden="true" className="ml-0.5 text-rose-300">*</span>
+            <span className="sr-only"> (required)</span>
+          </>
+        ) : null}
+      </span>
+      {children}
+      {error ? (
+        <span className="mt-1 block text-xs font-semibold text-rose-300">{error}</span>
+      ) : hint ? (
+        <span className="mt-1 block text-xs text-slate-400">{hint}</span>
+      ) : null}
+    </label>
+  );
+}
+
 const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 const formatDateKey = (date: Date) => date.toISOString().slice(0, 10);
@@ -68,16 +111,15 @@ export default function FarmManagerCropsPage() {
   const [harvests, setHarvests] = useState<any[]>([]);
   const [showCropModal, setShowCropModal] = useState(false);
   const [showGrowthModal, setShowGrowthModal] = useState(false);
-  const [newCrop, setNewCrop] = useState<any>({
-    crop_name: '', variety: '', block_id: '', planting_date: '', expected_harvest_date: '',
-    season: '', expected_yield: '', yield_unit: 'kg', notes: ''
-  });
+  const [newCrop, setNewCrop] = useState<any>({ ...EMPTY_CROP });
   const [searchQuery, setSearchQuery] = useState('');
   const [fieldFilter, setFieldFilter] = useState('all');
   const [cropFilter, setCropFilter] = useState('all');
   const [recentUpdates, setRecentUpdates] = useState<any[]>([]);
   const [selectedCrop, setSelectedCrop] = useState<any | null>(null);
   const [editingCropId, setEditingCropId] = useState<string | null>(null);
+  const [cropErrors, setCropErrors] = useState<Record<string, string>>({});
+  const [savingCrop, setSavingCrop] = useState(false);
   const [cropToDelete, setCropToDelete] = useState<any | null>(null);
 
   // Disease reports states
@@ -503,6 +545,55 @@ export default function FarmManagerCropsPage() {
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
     setNewCrop((prev: any) => ({ ...prev, [name]: value }));
+    // Clear the field's error as soon as the user starts correcting it.
+    setCropErrors(current => {
+      if (!current[name]) return current;
+      const next = { ...current };
+      delete next[name];
+      return next;
+    });
+  };
+
+  const closeCropModal = () => {
+    setShowCropModal(false);
+    setEditingCropId(null);
+    setNewCrop({ ...EMPTY_CROP });
+    setCropErrors({});
+  };
+
+  const validateCrop = () => {
+    const errors: Record<string, string> = {};
+
+    if (!String(newCrop.crop_name || '').trim()) {
+      errors.crop_name = t('Crop name is required');
+    }
+    if (!String(newCrop.variety || '').trim()) {
+      errors.variety = t('Variety is required');
+    }
+
+    const yieldValue = String(newCrop.expected_yield ?? '').trim();
+    if (!yieldValue) {
+      errors.expected_yield = t('Expected yield is required');
+    } else if (!Number.isFinite(Number(yieldValue)) || Number(yieldValue) <= 0) {
+      errors.expected_yield = t('Expected yield must be a number greater than 0');
+    }
+
+    if (!newCrop.planting_date) {
+      errors.planting_date = t('Planting date is required');
+    }
+
+    // The harvest date stays optional, but an impossible one is worth catching here
+    // rather than letting it produce a negative growing period on the calendar.
+    if (
+      newCrop.planting_date &&
+      newCrop.expected_harvest_date &&
+      newCrop.expected_harvest_date < newCrop.planting_date
+    ) {
+      errors.expected_harvest_date = t('Expected harvest date must be on or after the planting date');
+    }
+
+    setCropErrors(errors);
+    return Object.keys(errors).length === 0;
   };
 
   const handleEditCrop = (crop: any) => {
@@ -518,6 +609,7 @@ export default function FarmManagerCropsPage() {
       yield_unit: crop.yield_unit || 'kg',
       notes: crop.notes || ''
     });
+    setCropErrors({});
     setShowCropModal(true);
   };
 
@@ -537,49 +629,40 @@ export default function FarmManagerCropsPage() {
   };
 
   const handleSaveCrop = async () => {
-    const mockSave = () => {
-      if (editingCropId) {
-        setCrops(prev => prev.map(c => c.id === editingCropId ? { ...c, ...newCrop } : c));
-      } else {
-        const created = {
-          id: `CRP-${Math.floor(Math.random() * 10000)}`,
-          ...newCrop,
-          status: 'Growing'
-        };
-        setCrops((prev) => [...prev, created]);
-      }
-      setShowCropModal(false);
-      setNewCrop({ crop_name: '', variety: '', field_id: '', planting_date: '', expected_harvest_date: '', season: '', expected_yield: '', yield_unit: 'kg', notes: '' });
-      setEditingCropId(null);
-    };
+    if (!validateCrop()) return;
 
+    const wasEditing = Boolean(editingCropId);
+    setSavingCrop(true);
     try {
-      const token = localStorage.getItem('token');
-      const method = editingCropId ? 'PUT' : 'POST';
-      const url = editingCropId ? `/api/crops/${editingCropId}` : '/api/crops';
+      const method = wasEditing ? 'PUT' : 'POST';
+      const url = wasEditing ? `/api/crops/${editingCropId}` : '/api/crops';
       const response = await apiFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newCrop),
       });
-      if (response.ok) {
-        const saved = await response.json();
-        const cropData = saved.crop || saved;
-        if (editingCropId) {
-          setCrops((prev) => prev.map(c => c.id === editingCropId ? cropData : c));
-        } else {
-          setCrops((prev) => [...prev, cropData]);
-        }
-        setShowCropModal(false);
-        setNewCrop({ crop_name: '', variety: '', field_id: '', planting_date: '', expected_harvest_date: '', season: '', expected_yield: '', yield_unit: 'kg', notes: '' });
-        setEditingCropId(null);
-      } else {
-        console.error('Failed to save crop via API, using mockup.');
-        mockSave();
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || t('Failed to save crop'));
       }
+
+      const saved = await response.json();
+      const cropData = saved.crop || saved;
+      if (wasEditing) {
+        setCrops((prev) => prev.map(c => c.id === editingCropId ? cropData : c));
+      } else {
+        setCrops((prev) => [...prev, cropData]);
+      }
+      closeCropModal();
+      notifySuccess(wasEditing ? t('Crop updated successfully.') : t('Crop registered successfully.'));
     } catch (err) {
+      // A failed save previously fell back to inserting a fake row, so the crop looked
+      // saved but was gone on the next reload. Keep the modal open with the real error.
       console.error('Error saving crop', err);
-      mockSave();
+      notifyError(err instanceof Error ? err.message : t('Failed to save crop'));
+    } finally {
+      setSavingCrop(false);
     }
   };
 
@@ -884,88 +967,120 @@ export default function FarmManagerCropsPage() {
           <div className="bg-slate-900 border border-white/10 rounded-3xl p-6 w-full max-w-lg shadow-2xl">
             <h3 className="text-2xl font-bold text-white mb-6">{editingCropId ? t('Edit Crop') : t('Register New Crop')}</h3>
             <div className="grid grid-cols-2 gap-4 max-h-[65vh] overflow-y-auto p-1">
-              <input
-                name="crop_name"
-                value={newCrop.crop_name}
-                onChange={handleInputChange}
-                placeholder={t("Crop name")}
-                className="w-full bg-slate-800 text-white p-2 rounded col-span-2"
-              />
-              <input
-                name="variety"
-                value={newCrop.variety}
-                onChange={handleInputChange}
-                placeholder="Variety"
-                className="w-full bg-slate-800 text-white p-2 rounded"
-              />
-              <select
-                name="field_id"
-                value={newCrop.field_id || ''}
-                onChange={handleInputChange}
-                className="w-full bg-slate-800 text-white p-2 rounded"
-              >
-                <option value="" disabled hidden>{t("Select Field")}</option>
-                {fields.map(f => (
-                  <option key={f.id} value={f.id}>{f.field_name}</option>
-                ))}
-              </select>
-              <input
-                name="planting_date"
-                type="date"
-                value={newCrop.planting_date}
-                onChange={handleInputChange}
-                className="w-full bg-slate-800 text-white p-2 rounded"
-                title="Planting Date"
-              />
-              <input
-                name="expected_harvest_date"
-                type="date"
-                value={newCrop.expected_harvest_date}
-                onChange={handleInputChange}
-                className="w-full bg-slate-800 text-white p-2 rounded"
-                title={t("Expected Harvest Date")}
-              />
-              <input
-                name="season"
-                value={newCrop.season}
-                onChange={handleInputChange}
-                placeholder={t("Season (e.g. Summer)")}
-                className="w-full bg-slate-800 text-white p-2 rounded"
-              />
-              <div className="flex gap-2">
+              <CropFormField label={t("Crop Name")} required error={cropErrors.crop_name} className="col-span-2">
                 <input
-                  name="expected_yield"
-                  type="number"
-                  value={newCrop.expected_yield}
+                  name="crop_name"
+                  value={newCrop.crop_name}
                   onChange={handleInputChange}
-                  placeholder={t("Expected Yield")}
-                  className="w-full bg-slate-800 text-white p-2 rounded"
+                  placeholder={t("e.g. Tomato")}
+                  className={cropInputClass(cropErrors.crop_name)}
                 />
-                <select
-                  name="yield_unit"
-                  value={newCrop.yield_unit}
+              </CropFormField>
+
+              <CropFormField label={t("Variety")} required error={cropErrors.variety}>
+                <input
+                  name="variety"
+                  value={newCrop.variety}
                   onChange={handleInputChange}
-                  className="bg-slate-800 text-white p-2 rounded w-24"
+                  placeholder={t("e.g. Roma")}
+                  className={cropInputClass(cropErrors.variety)}
+                />
+              </CropFormField>
+
+              <CropFormField label={t("Field")}>
+                <select
+                  name="field_id"
+                  value={newCrop.field_id || ''}
+                  onChange={handleInputChange}
+                  className={cropInputClass()}
                 >
-                  <option value="kg">kg</option>
-                  <option value="tons">tons</option>
-                  <option value="lbs">lbs</option>
+                  <option value="" disabled hidden>{t("Select Field")}</option>
+                  {fields.map(f => (
+                    <option key={f.id} value={f.id}>{f.field_name}</option>
+                  ))}
                 </select>
-              </div>
-              <textarea
-                name="notes"
-                value={newCrop.notes}
-                onChange={handleInputChange}
-                placeholder={t("Notes")}
-                className="w-full bg-slate-800 text-white p-2 rounded col-span-2"
-                rows={3}
-              />
+              </CropFormField>
+
+              {/* Two date pickers sat side by side distinguished only by a hover
+                  tooltip. The visible labels are what tell them apart. */}
+              <CropFormField label={t("Planting Date")} required error={cropErrors.planting_date}>
+                <input
+                  name="planting_date"
+                  type="date"
+                  value={newCrop.planting_date}
+                  onChange={handleInputChange}
+                  className={cropInputClass(cropErrors.planting_date)}
+                />
+              </CropFormField>
+
+              <CropFormField
+                label={t("Expected Harvest Date")}
+                error={cropErrors.expected_harvest_date}
+                hint={t("Leave blank if not yet known")}
+              >
+                <input
+                  name="expected_harvest_date"
+                  type="date"
+                  value={newCrop.expected_harvest_date}
+                  min={newCrop.planting_date || undefined}
+                  onChange={handleInputChange}
+                  className={cropInputClass(cropErrors.expected_harvest_date)}
+                />
+              </CropFormField>
+
+              <CropFormField label={t("Expected Yield")} required error={cropErrors.expected_yield}>
+                <div className="flex gap-2">
+                  <input
+                    name="expected_yield"
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={newCrop.expected_yield}
+                    onChange={handleInputChange}
+                    placeholder={t("e.g. 500")}
+                    className={cropInputClass(cropErrors.expected_yield)}
+                  />
+                  <select
+                    name="yield_unit"
+                    value={newCrop.yield_unit}
+                    onChange={handleInputChange}
+                    className="bg-slate-800 text-white p-2 rounded w-24 border border-white/10"
+                  >
+                    <option value="kg">kg</option>
+                    <option value="tons">tons</option>
+                    <option value="lbs">lbs</option>
+                  </select>
+                </div>
+              </CropFormField>
+
+              <CropFormField label={t("Season")}>
+                <input
+                  name="season"
+                  value={newCrop.season}
+                  onChange={handleInputChange}
+                  placeholder={t("e.g. Summer")}
+                  className={cropInputClass()}
+                />
+              </CropFormField>
+
+              <CropFormField label={t("Notes")} className="col-span-2">
+                <textarea
+                  name="notes"
+                  value={newCrop.notes}
+                  onChange={handleInputChange}
+                  placeholder={t("Any additional details")}
+                  className={cropInputClass()}
+                  rows={3}
+                />
+              </CropFormField>
             </div>
             <div className="flex justify-end gap-3 mt-8">
-              <Button variant="ghost" onClick={() => { setShowCropModal(false); setEditingCropId(null); setNewCrop({ crop_name: '', variety: '', field_id: '', planting_date: '', expected_harvest_date: '', season: '', expected_yield: '', yield_unit: 'kg', notes: '' }); }}>
+              <Button variant="ghost" onClick={closeCropModal} disabled={savingCrop}>
                 {t("Cancel")}
               </Button>
-              <Button onClick={handleSaveCrop}>{editingCropId ? t('Update Crop') : t('Save Crop')}</Button>
+              <Button onClick={handleSaveCrop} disabled={savingCrop}>
+                {savingCrop ? t('Saving...') : editingCropId ? t('Update Crop') : t('Save Crop')}
+              </Button>
             </div>
           </div>
         </div>

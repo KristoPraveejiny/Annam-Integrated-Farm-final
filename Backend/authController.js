@@ -6,6 +6,9 @@ import crypto from 'crypto';
 import { sendEmail } from './services/emailService.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'defaultsecret';
+// Matches JWT_EXPIRES_IN in crop_disease_detection/django_api/api/auth_views.py, so a
+// token means the same thing whichever backend minted it.
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '1h';
 const PASSWORD_RESET_OTP_TTL_MINUTES = 10;
 
 function generateOtp() {
@@ -147,7 +150,7 @@ export async function login(req, res) {
     if (accessError) {
       return res.status(403).json({ error: accessError });
     }
-    const token = jwt.sign({ userId: user.id, role: user.role }, JWT_SECRET);
+    const token = jwt.sign({ userId: user.id, role: user.role }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
     res.json({ token, user: { id: user.id, name: user.full_name, email: user.email, phone: user.phone, role: user.role } });
   } catch (err) {
     console.error('Login error:', err);
@@ -175,7 +178,7 @@ export async function refreshToken(req, res) {
       return res.status(403).json({ error: accessError });
     }
 
-    const newToken = jwt.sign({ userId: user.id, role: user.role }, JWT_SECRET);
+    const newToken = jwt.sign({ userId: user.id, role: user.role }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
     res.json({ token: newToken });
   } catch (err) {
     console.error('Refresh token error:', err);

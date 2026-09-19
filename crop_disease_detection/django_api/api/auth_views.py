@@ -1,3 +1,4 @@
+import logging
 import random
 import os
 # pyrefly: ignore [missing-import]
@@ -17,8 +18,34 @@ from .models import OTPVerification
 JWT_SECRET = os.getenv('JWT_SECRET', getattr(settings, 'JWT_SECRET', 'defaultsecret'))
 JWT_EXPIRES_IN = 3600  # seconds (1 hour)
 
+logger = logging.getLogger(__name__)
+
+OTP_EMAIL_FAILED = {
+    'error': 'We could not send the verification email. Please try again in a moment.'
+}
+
 def generate_otp():
     return str(random.randint(100000, 999999))
+
+
+def _send_otp_email(subject, message, email, otp, kind):
+    """Send an OTP email, raising on failure so the caller can tell the user.
+
+    Swallowing the error here used to make the endpoint answer 200 for a code that
+    was never delivered, leaving the user on an OTP screen forever. Worse, the old
+    handler printed the code with an emoji, which raises UnicodeEncodeError on a
+    cp1252 Windows console -- so a transient SMTP failure surfaced as an opaque 500
+    instead of the intended development warning. Everything printed here is ASCII.
+    """
+    try:
+        send_mail(subject, message, settings.EMAIL_HOST_USER, [email], fail_silently=False)
+    except Exception as e:
+        logger.error(f"Failed to send {kind} OTP email to {email}. Error: {type(e).__name__}: {e}")
+        if settings.DEBUG:
+            # Let local development continue when SMTP is unavailable.
+            print(f"\n[DEVELOPMENT WARNING] Failed to send email to {email}. Error: {e}")
+            print(f">> YOUR {kind} OTP IS: {otp}\n")
+        raise
 
 def send_signup_otp_email(email, otp):
     subject = 'Verify Your Email Address'
@@ -37,12 +64,7 @@ Thank you for using Annam Integrated Farm.
 Best Regards,
 Annam Integrated Farm.
 '''
-    try:
-        send_mail(subject, message, settings.EMAIL_HOST_USER, [email], fail_silently=False)
-    except Exception as e:
-        print(f"\n[DEVELOPMENT WARNING] Failed to send email to {email}. Error: {e}")
-        print(f"👉 YOUR SIGNUP OTP IS: {otp}\n")
-        logger.error(f"Failed to send email to {email}. Error: {e}")
+    _send_otp_email(subject, message, email, otp, 'SIGNUP')
 
 
 def send_login_otp_email(email, otp):
@@ -64,16 +86,8 @@ Thank you for using Annam Integrated Farm.
 Best Regards,
 Annam Integrated Farm.
 ''' 
-    try:
-        send_mail(subject, message, settings.EMAIL_HOST_USER, [email], fail_silently=False)
-    except Exception as e:
-        print(f"\n[DEVELOPMENT WARNING] Failed to send email to {email}. Error: {e}")
-        print(f"👉 YOUR LOGIN OTP IS: {otp}\n")
-        logger.error(f"Failed to send email to {email}. Error: {e}")
+    _send_otp_email(subject, message, email, otp, 'LOGIN')
 
-
-import logging
-logger = logging.getLogger(__name__)
 
 def _normalize_email(email):
     """Trim and lower-case the email for consistent checks."""
@@ -226,8 +240,13 @@ def send_signup_otp(request):
     # Clean old OTPs for this email
     OTPVerification.objects.filter(email=email_norm, expires_at__lt=timezone.now()).delete()
     otp = generate_otp()
-    OTPVerification.objects.create(email=email_norm, otp=otp, expires_at=OTPVerification.generate_expiry())
-    send_signup_otp_email(email_norm, otp)
+    record = OTPVerification.objects.create(email=email_norm, otp=otp, expires_at=OTPVerification.generate_expiry())
+    try:
+        send_signup_otp_email(email_norm, otp)
+    except Exception:
+        # Drop the code nobody received so a retry is not competing with a dead OTP.
+        record.delete()
+        return Response(OTP_EMAIL_FAILED, status=status.HTTP_502_BAD_GATEWAY)
     return Response({'message': 'OTP sent successfully'})
 
 @api_view(['POST'])
@@ -330,8 +349,13 @@ def send_login_otp(request):
     if access_error:
         return Response({'error': access_error}, status=status.HTTP_403_FORBIDDEN)
     otp = generate_otp()
-    OTPVerification.objects.create(email=email_norm, otp=otp, expires_at=OTPVerification.generate_expiry())
-    send_login_otp_email(email_norm, otp)
+    record = OTPVerification.objects.create(email=email_norm, otp=otp, expires_at=OTPVerification.generate_expiry())
+    try:
+        send_login_otp_email(email_norm, otp)
+    except Exception:
+        # Drop the code nobody received so a retry is not competing with a dead OTP.
+        record.delete()
+        return Response(OTP_EMAIL_FAILED, status=status.HTTP_502_BAD_GATEWAY)
     return Response({'message': 'OTP sent successfully'})
 
 @api_view(['POST'])

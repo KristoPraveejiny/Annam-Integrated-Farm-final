@@ -3,11 +3,10 @@ import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { SectionHeading } from '../../components/ui/SectionHeading';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import { AssignTaskModal } from '../../components/tasks/AssignTaskModal';
 import { FiPlus, FiEdit2, FiTrash2, FiSearch, FiDroplet, FiDownload, FiMessageCircle, FiFileText, FiAlertTriangle } from 'react-icons/fi';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { deleteFeedRequirement, getFeedRequirements, upsertFeedRequirement, getFeedWeatherAdvice, type FeedRequirement, type FeedWeatherAdvice } from '../../api/livestock';
+import { deleteFeedRequirement, getFeedLogs, getFeedRequirements, getTodayFeedSummary, upsertFeedRequirement, getFeedWeatherAdvice, getFeedSchedules, createFeedSchedule, updateFeedSchedule, deleteFeedSchedule, updateFeedScheduleStatus, type FeedLog, type FeedLogSummary, type FeedRequirement, type FeedWeatherAdvice, type FeedSchedule } from '../../api/livestock';
 import { createLivestockHealthEvent, getLivestockHealthEvents, type LivestockHealthEvent } from '../../api/livestockHealth';
 import html2pdf from 'html2pdf.js';
 import { notifyError, notifySuccess } from '../../utils/notifications';
@@ -21,14 +20,14 @@ export default function FarmManagerLivestockPage() {
   const [livestock, setLivestock] = useState<any[]>([]);
   const [groups, setGroups] = useState<any[]>([]);
   const [feedConfigs, setFeedConfigs] = useState<FeedRequirement[]>([]);
+  const [feedLogs, setFeedLogs] = useState<FeedLog[]>([]);
+  const [dailySummary, setDailySummary] = useState<FeedLogSummary | null>(null);
   const [healthEvents, setHealthEvents] = useState<LivestockHealthEvent[]>([]);
   const [feedAdvice, setFeedAdvice] = useState<FeedWeatherAdvice | null>(null);
   const [adviceLoading, setAdviceLoading] = useState(false);
   const [adviceError, setAdviceError] = useState('');
-  const [livestockTasks, setLivestockTasks] = useState<any[]>([]);
   const [farmers, setFarmers] = useState<any[]>([]);
   const [shifts, setShifts] = useState<any[]>([]);
-  const [showTaskModal, setShowTaskModal] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [showFeedModal, setShowFeedModal] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -36,6 +35,11 @@ export default function FarmManagerLivestockPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingFeedId, setEditingFeedId] = useState<string | null>(null);
   const [animalToDelete, setAnimalToDelete] = useState<any | null>(null);
+  const [feedSchedules, setFeedSchedules] = useState<FeedSchedule[]>([]);
+  const [showScheduleForm, setShowScheduleForm] = useState(false);
+  const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
+  const [scheduleToDelete, setScheduleToDelete] = useState<FeedSchedule | null>(null);
+  const [savingSchedule, setSavingSchedule] = useState(false);
   const [revealedTreatments, setRevealedTreatments] = useState<Record<string, boolean>>({});
 
   // Form State
@@ -49,6 +53,17 @@ export default function FarmManagerLivestockPage() {
     acquisitionDate: '',
     notes: ''
   });
+
+  const emptyScheduleForm = {
+    livestockId: '',
+    feedAmount: '',
+    waterRequirement: '',
+    scheduledDate: new Date().toISOString().slice(0, 10),
+    shiftId: '',
+    assignedWorkerId: '',
+    notes: '',
+  };
+  const [scheduleForm, setScheduleForm] = useState(emptyScheduleForm);
 
   const [feedForm, setFeedForm] = useState({
     animalType: '',
@@ -69,6 +84,8 @@ export default function FarmManagerLivestockPage() {
     eventDate: '',
     status: 'Healthy',
   });
+
+  const currentTimeString = new Date().toTimeString().slice(0, 5);
 
   const fetchLivestock = async () => {
   try {
@@ -148,24 +165,25 @@ export default function FarmManagerLivestockPage() {
     }
   };
 
+  const fetchFeedLogData = async () => {
+    try {
+      const [logs, summary] = await Promise.all([
+        getFeedLogs(),
+        getTodayFeedSummary(),
+      ]);
+      setFeedLogs(logs);
+      setDailySummary(summary);
+    } catch (error) {
+      console.error('Failed to fetch feed logs:', error);
+    }
+  };
+
   const fetchHealthEvents = async () => {
     try {
       const data = await getLivestockHealthEvents();
       setHealthEvents(data);
     } catch (error) {
       console.error('Failed to fetch livestock health events:', error);
-    }
-  };
-
-  const fetchLivestockTasks = async () => {
-    try {
-      const res = await apiFetch('/api/tasks/manager');
-      if (res.ok) {
-        const data = await res.json();
-        setLivestockTasks(data.filter((t: any) => !!t.livestock_group_id));
-      }
-    } catch (error) {
-      console.error('Failed to fetch livestock tasks:', error);
     }
   };
 
@@ -178,6 +196,97 @@ export default function FarmManagerLivestockPage() {
       }
     } catch (error) {
       console.error('Failed to fetch farmers:', error);
+    }
+  };
+
+  const fetchFeedSchedules = async () => {
+    try {
+      setFeedSchedules(await getFeedSchedules());
+    } catch (error) {
+      console.error('Failed to fetch feed schedules:', error);
+    }
+  };
+
+  const openScheduleForm = (schedule?: FeedSchedule) => {
+    if (schedule) {
+      setEditingScheduleId(schedule.id);
+      setScheduleForm({
+        livestockId: schedule.livestockId || '',
+        feedAmount: schedule.feedAmount || '',
+        waterRequirement: schedule.waterRequirement || '',
+        scheduledDate: schedule.scheduledDate ? String(schedule.scheduledDate).slice(0, 10) : '',
+        shiftId: schedule.shiftId || '',
+        assignedWorkerId: schedule.assignedWorkerId || '',
+        notes: schedule.notes || '',
+      });
+    } else {
+      setEditingScheduleId(null);
+      setScheduleForm(emptyScheduleForm);
+    }
+    setShowScheduleForm(true);
+  };
+
+  const handleScheduleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!scheduleForm.livestockId) return notifyError(t('Select an animal for this feeding'));
+    if (!scheduleForm.shiftId) return notifyError(t('Select a work shift for this feeding'));
+    if (!scheduleForm.assignedWorkerId) return notifyError(t('Assign a worker to this feeding'));
+
+    setSavingSchedule(true);
+    try {
+      // No feedType here: the server reads it from the farm's Feed Requirements
+      // for this animal, so the two cannot drift apart.
+      const payload = {
+        livestockId: scheduleForm.livestockId,
+        feedAmount: scheduleForm.feedAmount.trim(),
+        waterRequirement: scheduleForm.waterRequirement.trim(),
+        scheduledDate: scheduleForm.scheduledDate || undefined,
+        shiftId: scheduleForm.shiftId,
+        assignedWorkerId: scheduleForm.assignedWorkerId,
+        notes: scheduleForm.notes.trim() || undefined,
+      };
+
+      if (editingScheduleId) {
+        await updateFeedSchedule(editingScheduleId, payload);
+        notifySuccess(t('Feeding schedule updated'));
+      } else {
+        await createFeedSchedule(payload);
+        notifySuccess(t('Feeding schedule created'));
+      }
+      setShowScheduleForm(false);
+      setEditingScheduleId(null);
+      setScheduleForm(emptyScheduleForm);
+      await fetchFeedSchedules();
+    } catch (error: any) {
+      notifyError(error?.message || t('Failed to save feeding schedule'));
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
+
+  const handleScheduleDelete = async () => {
+    if (!scheduleToDelete) return;
+    try {
+      await deleteFeedSchedule(scheduleToDelete.id);
+      notifySuccess(t('Feeding schedule deleted'));
+      await fetchFeedSchedules();
+    } catch (error: any) {
+      notifyError(error?.message || t('Failed to delete feeding schedule'));
+    } finally {
+      setScheduleToDelete(null);
+    }
+  };
+
+  // Only for marking a feeding Missed. Completion goes through the worker's
+  // Complete action, which calls POST /:id/complete so a feed_log is written -
+  // the status endpoint deliberately refuses 'Completed'.
+  const handleMarkMissed = async (schedule: FeedSchedule) => {
+    try {
+      await updateFeedScheduleStatus(schedule.id, 'Missed');
+      notifySuccess(t('Feeding marked as missed'));
+      await fetchFeedSchedules();
+    } catch (error: any) {
+      notifyError(error?.message || t('Failed to update status'));
     }
   };
 
@@ -222,10 +331,11 @@ export default function FarmManagerLivestockPage() {
       await fetchGroups();
       await fetchLivestock();
       await fetchFeedConfigs();
+      await fetchFeedLogData();
       await fetchHealthEvents();
-      await fetchLivestockTasks();
       await fetchFarmers();
       await fetchShifts();
+      await fetchFeedSchedules();
       setLoading(false);
     };
     loadData();
@@ -404,7 +514,7 @@ export default function FarmManagerLivestockPage() {
 
       {/* Tabs */}
       <div className="flex space-x-3 border-b border-white/10 pb-4 overflow-x-auto">
-        {['overview', 'list', 'task', 'health'].map((tab) => (
+        {['overview', 'list', 'feed', 'health'].map((tab) => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
@@ -441,6 +551,64 @@ export default function FarmManagerLivestockPage() {
             onRefresh={fetchFeedAdvice}
             t={t}
           />
+
+          <Card title={t("Daily Feed Log")} subtitle={t("Maintain today's feeding records for each animal")}>
+            <div className="mb-4 flex items-center justify-between">
+              <div className="flex gap-3">
+                <div className="rounded-2xl bg-emerald-500/10 px-3 py-2 text-sm text-emerald-200">
+                  {dailySummary ? `${dailySummary.animalsFedToday} animals fed` : '0 animals fed'}
+                </div>
+                <div className="rounded-2xl bg-sky-500/10 px-3 py-2 text-sm text-sky-200">
+                  {dailySummary ? `${dailySummary.totalFeedGiven.toFixed(1)} kg feed` : '0 kg feed'}
+                </div>
+              </div>
+              {/* The manual "Add Feed Log" entry was removed: feeding records
+                  now come from a worker completing an assigned schedule, which
+                  also earns their attendance and wage. A hand-typed log did
+                  neither and could not be traced to a schedule. */}
+            </div>
+
+
+            <div className="overflow-x-auto rounded-2xl border border-white/10">
+              <table className="min-w-full text-left text-sm text-slate-300">
+                <thead className="bg-slate-900/80 text-white">
+                  <tr>
+                    <th className="px-4 py-3">Animal</th>
+                    <th className="px-4 py-3">Time</th>
+                    <th className="px-4 py-3">Feed</th>
+                    <th className="px-4 py-3">Water</th>
+                    <th className="px-4 py-3">Notes</th>
+                    <th className="px-4 py-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/5 bg-slate-950/40">
+                  {feedLogs.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-6 text-center text-slate-400">No feed log entries for today yet.</td>
+                    </tr>
+                  ) : (
+                    feedLogs.map((log) => (
+                      <tr key={log.id} className="hover:bg-white/5">
+                        <td className="px-4 py-3 font-medium text-white">{log.animalTag || 'Unknown animal'}</td>
+                        <td className="px-4 py-3">{log.scheduled_time || log.completion_time?.slice(11, 16) || '—'}</td>
+                        <td className="px-4 py-3">{log.feed_given} / {log.feed_required || 0}</td>
+                        <td className="px-4 py-3">{log.water_given} / {log.water_required || 0}</td>
+                        <td className="px-4 py-3 text-slate-300">{log.notes || '—'}</td>
+                        <td className="px-4 py-3">
+                          <span className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${
+                            log.status === 'Completed' ? 'bg-emerald-500/10 text-emerald-300' : 'bg-amber-500/10 text-amber-300'
+                          }`}>
+                            {log.status || 'Completed'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+
           <Card title={t("Feed Management")} subtitle={t("View feeding requirements and edit feed settings per animal type")}>
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {feedConfigs.map((config) => (
@@ -479,13 +647,203 @@ export default function FarmManagerLivestockPage() {
               ))}
             </div>
           </Card>
-
-          {/* The Feeding Logs card was removed: it listed only the six most recent
-              entries and nothing aggregated them, so it added little next to the
-              feed schedules above. Workers still record feedings through
-              completeFeedSchedule, and GET /feed-schedules/logs still serves them,
-              so the history remains available if this is ever surfaced again. */}
           </div>
+        </div>
+      )}
+
+      {activeTab === 'feed' && (
+        <div className="space-y-6">
+          <Card
+            title={t("Feeding Schedules")}
+            subtitle={t("Plan a feeding, assign it to a worker, and track it through to completion")}
+          >
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap gap-3 text-xs">
+                {(['Planned', 'Completed', 'Missed'] as const).map((state) => (
+                  <span key={state} className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-slate-300">
+                    {t(state)}: <span className="font-bold text-white">{feedSchedules.filter((s) => s.status === state).length}</span>
+                  </span>
+                ))}
+              </div>
+              <Button onClick={() => openScheduleForm()} className="gap-2">
+                <FiPlus /> {t("Create Schedule")}
+              </Button>
+            </div>
+
+            {showScheduleForm && (
+              <form onSubmit={handleScheduleSubmit} className="mb-6 grid gap-4 rounded-3xl border border-white/10 bg-slate-950/40 p-5 md:grid-cols-2">
+                <div className="md:col-span-2">
+                  <h4 className="text-lg font-bold text-white">
+                    {editingScheduleId ? t("Edit Feeding Schedule") : t("New Feeding Schedule")}
+                  </h4>
+                </div>
+
+                <label className="block">
+                  <span className="mb-2 block text-xs font-semibold uppercase tracking-[0.2em] text-emerald-200/70">{t("Livestock / Animal")}</span>
+                  <select
+                    className="farm-input"
+                    required
+                    value={scheduleForm.livestockId}
+                    onChange={(e) => setScheduleForm({ ...scheduleForm, livestockId: e.target.value })}
+                  >
+                    <option value="">{t("Select animal")}</option>
+                    {livestock.map((animal) => (
+                      <option key={animal.dbId || animal.id} value={animal.dbId || animal.id}>{animal.id} • {animal.pen}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block">
+                  <span className="mb-2 block text-xs font-semibold uppercase tracking-[0.2em] text-emerald-200/70">{t("Assign Worker")}</span>
+                  <select
+                    className="farm-input"
+                    required
+                    value={scheduleForm.assignedWorkerId}
+                    onChange={(e) => setScheduleForm({ ...scheduleForm, assignedWorkerId: e.target.value })}
+                  >
+                    <option value="">{t("Select worker")}</option>
+                    {farmers.map((worker) => (
+                      <option key={worker.id} value={worker.id}>{worker.name}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block">
+                  <span className="mb-2 block text-xs font-semibold uppercase tracking-[0.2em] text-emerald-200/70">{t("Feed Amount")}</span>
+                  <input className="farm-input" required value={scheduleForm.feedAmount} onChange={(e) => setScheduleForm({ ...scheduleForm, feedAmount: e.target.value })} placeholder={t("e.g. 9 kg or 12-38 kg")} />
+                </label>
+
+                <label className="block">
+                  <span className="mb-2 block text-xs font-semibold uppercase tracking-[0.2em] text-emerald-200/70">{t("Water Requirement")}</span>
+                  <input className="farm-input" required value={scheduleForm.waterRequirement} onChange={(e) => setScheduleForm({ ...scheduleForm, waterRequirement: e.target.value })} placeholder={t("e.g. 18 L")} />
+                </label>
+
+                <label className="block">
+                  <span className="mb-2 block text-xs font-semibold uppercase tracking-[0.2em] text-emerald-200/70">{t("Scheduled Date")}</span>
+                  <input type="date" className="farm-input" value={scheduleForm.scheduledDate} onChange={(e) => setScheduleForm({ ...scheduleForm, scheduledDate: e.target.value })} />
+                </label>
+
+                {/* Feedings are scheduled by work shift, the same way crop tasks
+                    are assigned, so a worker's feeding lines up with the shift
+                    they are actually rostered for. */}
+                <label className="block">
+                  <span className="mb-2 block text-xs font-semibold uppercase tracking-[0.2em] text-emerald-200/70">{t("Shift")}</span>
+                  <select
+                    className="farm-input"
+                    required
+                    value={scheduleForm.shiftId}
+                    onChange={(e) => setScheduleForm({ ...scheduleForm, shiftId: e.target.value })}
+                  >
+                    <option value="">{t("Select shift")}</option>
+                    {shifts.map((shift) => (
+                      <option key={shift.id} value={shift.id}>
+                        {shift.shift_name}
+                        {shift.start_time && shift.end_time
+                          ? ` (${String(shift.start_time).slice(0, 5)} - ${String(shift.end_time).slice(0, 5)})`
+                          : ''}
+                      </option>
+                    ))}
+                  </select>
+                  {shifts.length === 0 && (
+                    <span className="mt-2 block text-xs text-amber-400">
+                      {t("No shifts configured for this farm yet.")}
+                    </span>
+                  )}
+                </label>
+
+                <label className="block md:col-span-2">
+                  <span className="mb-2 block text-xs font-semibold uppercase tracking-[0.2em] text-emerald-200/70">{t("Notes")} <span className="normal-case tracking-normal text-slate-400">({t("optional")})</span></span>
+                  <textarea className="farm-input" rows={2} value={scheduleForm.notes} onChange={(e) => setScheduleForm({ ...scheduleForm, notes: e.target.value })} placeholder={t("Anything the worker should know")} />
+                </label>
+
+                <div className="flex gap-3 md:col-span-2">
+                  <Button type="submit" disabled={savingSchedule}>
+                    {savingSchedule ? t("Saving...") : editingScheduleId ? t("Update Schedule") : t("Save Schedule")}
+                  </Button>
+                  <Button type="button" variant="ghost" onClick={() => { setShowScheduleForm(false); setEditingScheduleId(null); }}>
+                    {t("Cancel")}
+                  </Button>
+                </div>
+              </form>
+            )}
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[900px] text-left text-sm">
+                <thead className="text-xs uppercase tracking-[0.18em] text-slate-400">
+                  <tr>
+                    <th className="px-4 py-3 font-medium">{t("Animal")}</th>
+                    <th className="px-4 py-3 font-medium">{t("Feed")}</th>
+                    <th className="px-4 py-3 font-medium">{t("Water")}</th>
+                    <th className="px-4 py-3 font-medium">{t("Date")}</th>
+                    <th className="px-4 py-3 font-medium">{t("Shift")}</th>
+                    <th className="px-4 py-3 font-medium">{t("Assigned Worker")}</th>
+                    <th className="px-4 py-3 font-medium">{t("Status")}</th>
+                    <th className="px-4 py-3 text-right font-medium">{t("Actions")}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {feedSchedules.map((schedule) => (
+                    <tr key={schedule.id} className="transition-colors hover:bg-white/5">
+                      <td className="px-4 py-3 font-semibold text-white">{schedule.animalTag || '—'}</td>
+                      <td className="px-4 py-3 text-slate-300">{schedule.feedType} • {schedule.feedAmount}</td>
+                      <td className="px-4 py-3 text-slate-300">{schedule.waterRequirement}</td>
+                      <td className="px-4 py-3 text-slate-300">
+                        {schedule.scheduledDate ? new Date(schedule.scheduledDate).toLocaleDateString() : '—'}
+                      </td>
+                      {/* Legacy rows have no shift_id; their scheduled_time
+                          text ('Morning 06:30') is shown as-is. */}
+                      <td className="px-4 py-3 text-slate-300">
+                        {schedule.shiftName
+                          ? `${schedule.shiftName} (${String(schedule.shiftStart || '').slice(0, 5)} - ${String(schedule.shiftEnd || '').slice(0, 5)})`
+                          : schedule.scheduledTime}
+                      </td>
+                      <td className="px-4 py-3 text-slate-300">
+                        {schedule.assignedWorkerName || <span className="text-amber-400">{t("Unassigned")}</span>}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${
+                          schedule.status === 'Completed' ? 'bg-emerald-500/15 text-emerald-300'
+                            : schedule.status === 'Missed' ? 'bg-rose-500/15 text-rose-300'
+                            : 'bg-amber-500/15 text-amber-300'
+                        }`}>
+                          {t(schedule.status)}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        {/* A completed feeding is history: it has a feed_log
+                            pointing at it, so it is neither editable nor
+                            deletable from here. */}
+                        {schedule.status === 'Completed' ? (
+                          <span className="block text-right text-xs text-slate-500">{t("Logged")}</span>
+                        ) : (
+                          <div className="flex justify-end gap-3">
+                            <button type="button" onClick={() => openScheduleForm(schedule)} className="text-slate-300 transition hover:text-emerald-300" title={t("Edit")}>
+                              <FiEdit2 />
+                            </button>
+                            {schedule.status !== 'Missed' && (
+                              <button type="button" onClick={() => handleMarkMissed(schedule)} className="text-xs font-semibold text-amber-300 transition hover:text-amber-200">
+                                {t("Mark Missed")}
+                              </button>
+                            )}
+                            <button type="button" onClick={() => setScheduleToDelete(schedule)} className="text-slate-300 transition hover:text-rose-300" title={t("Delete")}>
+                              <FiTrash2 />
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {feedSchedules.length === 0 && (
+                    <tr>
+                      <td colSpan={8} className="px-4 py-10 text-center text-slate-400">
+                        {t("No feeding schedules yet. Create one and assign it to a worker.")}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Card>
         </div>
       )}
 
@@ -579,70 +937,10 @@ export default function FarmManagerLivestockPage() {
         </Card>
       )}
 
-      {activeTab === 'task' && (
-        <Card title={t("Livestock Tasks")} subtitle={t("Assign and track tasks against livestock groups")}>
-          <div className="flex justify-end mb-6">
-            <Button onClick={() => setShowTaskModal(true)} className="flex items-center gap-2 whitespace-nowrap">
-              <FiPlus className="text-lg" /> {t("Assign Livestock Task")}
-            </Button>
-          </div>
-          <div className="overflow-x-auto rounded-2xl border border-white/10 shadow-xl">
-            <table className="min-w-full text-left text-sm text-slate-300">
-              <thead className="bg-slate-900/90 text-white font-semibold">
-                <tr>
-                  <th className="px-4 py-3">{t("Worker")}</th>
-                  <th className="px-4 py-3">{t("Task")}</th>
-                  <th className="px-4 py-3">{t("Livestock Group")}</th>
-                  <th className="px-4 py-3">{t("Shift")}</th>
-                  <th className="px-4 py-3">{t("Due Date")}</th>
-                  <th className="px-4 py-3 text-center">{t("Status")}</th>
-                  <th className="px-4 py-3 text-right">{t("Actions")}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/5 bg-slate-950/60">
-                {loading ? (
-                  <tr><td colSpan={7} className="px-4 py-4 text-center text-slate-500">Loading tasks...</td></tr>
-                ) : livestockTasks.length === 0 ? (
-                  <tr><td colSpan={7} className="px-4 py-4 text-center text-slate-500">{t("No livestock tasks found")}</td></tr>
-                ) : (
-                  livestockTasks.map((task) => (
-                    <tr key={task.id} className="hover:bg-white/5 transition-colors">
-                      <td className="px-4 py-3 font-medium text-white">{task.assigned_to_name || 'Unassigned'}</td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium text-white max-w-[150px] truncate" title={task.title}>{task.title}</span>
-                          {task.needs_manager_review && (
-                            <FiAlertTriangle className="text-amber-500 shrink-0" title="Needs Manager Review" />
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">{task.livestock_name || 'N/A'}</td>
-                      <td className="px-4 py-3 capitalize">{task.session || 'morning'}</td>
-                      <td className="px-4 py-3">{task.due_date ? new Date(task.due_date).toLocaleDateString() : 'N/A'}</td>
-                      <td className="px-4 py-3 text-center">
-                        <span className="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider border bg-amber-500/10 text-amber-400 border-amber-500/20">
-                          {String(task.status || 'pending').replace(/_/g, ' ')}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          onClick={() => navigate(`/dashboard/farm-manager/tasks/${task.id}/review`)}
-                          className="!px-3 !py-1 text-slate-200 hover:text-white text-xs whitespace-nowrap"
-                        >
-                          Review
-                        </Button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      )}
-
+      {/* The Livestock Task tab was removed: livestock tasks (including the
+          ones behind feeding schedules) are now assigned from the Feed tab and
+          reviewed alongside crop tasks on the Tasks page, so approval - and the
+          attendance and salary it writes - happens in one place. */}
       {activeTab === 'health' && (
         <div className="grid gap-6">
           <Card title={t("Health History")} subtitle={t("Recent animal health records")}>
@@ -716,17 +1014,6 @@ export default function FarmManagerLivestockPage() {
           </Card>
         </div>
       )}
-
-      <AssignTaskModal
-        mode="livestock"
-        open={showTaskModal}
-        onClose={() => setShowTaskModal(false)}
-        onCreated={fetchLivestockTasks}
-        farmers={farmers}
-        shifts={shifts}
-        // Only groups that actually have animals registered can be assigned work.
-        relatedOptions={groups.filter((g) => Number(g.animal_count || 0) > 0)}
-      />
 
       {showFeedModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
@@ -864,6 +1151,17 @@ export default function FarmManagerLivestockPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(scheduleToDelete)}
+        title="Delete feeding schedule?"
+        description={scheduleToDelete ? `Delete the ${scheduleToDelete.scheduledTime} feeding for ${scheduleToDelete.animalTag || 'this animal'}? This cannot be undone.` : ''}
+        confirmLabel="Delete"
+        cancelLabel="Cancel"
+        destructive
+        onCancel={() => setScheduleToDelete(null)}
+        onConfirm={handleScheduleDelete}
+      />
 
       <ConfirmDialog
         open={Boolean(animalToDelete)}

@@ -56,6 +56,11 @@ export const markOrderReceived = async (id: string): Promise<any> => {
   return response.data;
 };
 
+export const cancelManagerOrder = async (id: string): Promise<any> => {
+  const response = await axios.patch(`${API_BASE_URL}/manager/orders/${id}/cancel`, {}, getAuthHeaders());
+  return response.data;
+};
+
 // ==========================================
 // CUSTOMER FUNCTIONS
 // ==========================================

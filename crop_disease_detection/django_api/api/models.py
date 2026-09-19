@@ -11,11 +11,15 @@ class AppUser(models.Model):
     phone = models.CharField(max_length=20, blank=True, null=True)
     password_hash = models.CharField(max_length=255)
     role = models.CharField(max_length=50)
+    status = models.CharField(max_length=20, default='pending')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         db_table = 'app_users'
-        managed = True
+        # The Node backend owns this table's schema; Django only reads it (via raw SQL
+        # in auth_views). Leaving it managed let makemigrations generate ALTERs against
+        # columns Node added, which this model does not and should not mirror.
+        managed = False
 
 class UserProfile(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='profile')

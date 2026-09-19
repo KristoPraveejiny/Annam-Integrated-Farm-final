@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { SectionHeading } from '../../components/ui/SectionHeading';
+import { PasswordInput } from '../../components/ui/PasswordInput';
 import { FiUser, FiMail, FiPhone, FiMapPin, FiShield } from 'react-icons/fi';
 import { useTranslation } from 'react-i18next';
 import { apiFetch } from '../../utils/apiFetch';
@@ -228,8 +229,7 @@ export default function FarmerProfilePage() {
                     <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4 text-white/45">
                        <FiShield aria-hidden="true" />
                      </span>
-                    <input
-                      type="password"
+                    <PasswordInput
                       autoComplete="current-password"
                       className="farm-input w-full pl-11"
                       placeholder="••••••••"
@@ -245,8 +245,7 @@ export default function FarmerProfilePage() {
                       <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4 text-white/45">
                        <FiShield aria-hidden="true" />
                      </span>
-                      <input
-                        type="password"
+                      <PasswordInput
                         autoComplete="new-password"
                         className="farm-input w-full pl-11"
                         placeholder="••••••••"
@@ -261,8 +260,7 @@ export default function FarmerProfilePage() {
                       <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4 text-white/45">
                        <FiShield aria-hidden="true" />
                      </span>
-                      <input
-                        type="password"
+                      <PasswordInput
                         autoComplete="new-password"
                         className="farm-input w-full pl-11"
                         placeholder="••••••••"

@@ -1,5 +1,6 @@
 import os
 import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 # Trigger reload to load new EMAIL_HOST_PASSWORD from .env
@@ -44,16 +45,21 @@ CORS_ALLOW_HEADERS = [
 # the app is written to one database while login verifies against the other, so the new
 # password silently never takes effect.
 #
-# DATABASE_URL is the single source of truth (same value as Backend/.env); the hardcoded
-# local block is only a fallback for working offline.
-DATABASES = {
-    "default": dj_database_url.config(
-        default=os.getenv(
-            "DATABASE_URL",
-            "postgresql://postgres:Kristo%4018@localhost:5432/annam_integrated_farm",
-        ),
-        conn_max_age=600,
+# DATABASE_URL is the single source of truth (same value as Backend/.env). There is
+# deliberately no fallback: a stale local Postgres still exists on this machine, and a
+# default pointing at it would let Django start against the wrong database whenever the
+# variable is missing, reproducing the split-brain failure described above instead of
+# saying plainly what is wrong.
+DATABASE_URL = os.getenv("DATABASE_URL")
+if not DATABASE_URL:
+    raise ImproperlyConfigured(
+        "DATABASE_URL is not set. Copy the value from Backend/.env into "
+        "crop_disease_detection/django_api/.env — Django and the Node backend must "
+        "point at the same database or password changes will not take effect."
     )
+
+DATABASES = {
+    "default": dj_database_url.config(default=DATABASE_URL, conn_max_age=600)
 }
 
 import os
@@ -69,6 +75,9 @@ EMAIL_PORT = 587
 EMAIL_USE_TLS = True
 EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER')
 EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD')
+DEFAULT_FROM_EMAIL = EMAIL_HOST_USER
+# Without a timeout a hung Gmail connection blocks the request thread indefinitely.
+EMAIL_TIMEOUT = 10
 
 REST_FRAMEWORK = {
     'DEFAULT_RENDERER_CLASSES': [
