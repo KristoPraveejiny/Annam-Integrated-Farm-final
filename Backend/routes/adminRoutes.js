@@ -9,7 +9,6 @@ import {
   getAdminFarmers,
   getAdminCrops,
   getAdminLivestock,
-  getAdminAIAdvisories,
   getAdminDiseaseDetections,
   getAdminTasks,
   getAdminSalaries,
@@ -39,7 +38,6 @@ router.get('/farm-managers', getAdminFarmManagers);
 router.get('/farmers', getAdminFarmers);
 router.get('/crops', getAdminCrops);
 router.get('/livestock', getAdminLivestock);
-router.get('/ai-advisories', getAdminAIAdvisories);
 router.get('/disease-detections', getAdminDiseaseDetections);
 router.get('/tasks', getAdminTasks);
 router.get('/salaries', getAdminSalaries);

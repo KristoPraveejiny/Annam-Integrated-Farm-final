@@ -654,7 +654,7 @@ export default function CartPage() {
                           ))}
                         </div>
                         <div className="mt-4 grid gap-2.5 rounded-[1.25rem] border border-emerald-400/15 bg-[linear-gradient(180deg,rgba(16,185,129,0.12),rgba(16,185,129,0.06))] p-3 sm:grid-cols-3">
-                          <InfoTile label="Total" value={`Rs. ${cartData.totalAmount.toFixed(2)}`} compact />
+                          <InfoTile label="Total" value={`Rs. ${payableTotal.toFixed(2)}`} compact />
                           <InfoTile label="Advance" value={`Rs. ${advanceAmount.toFixed(2)}`} compact />
                           <InfoTile label="Payment date" value={todayLabel} compact />
                         </div>

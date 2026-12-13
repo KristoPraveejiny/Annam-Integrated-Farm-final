@@ -1,6 +1,10 @@
 # Environment files
 .env
 *.env
+# Vite's local overrides (.env.local, .env.development.local) - machine specific,
+# and not matched by the patterns above.
+.env.local
+.env.*.local
 
 node_modules
 dist
@@ -10,3 +14,6 @@ logs
 # Environment files
 .env
 *.env
+
+# Diagnostic capture of checkouts handed to PayHere (see PAYHERE_DEBUG_CHECKOUT).
+Backend/payhere-debug.log

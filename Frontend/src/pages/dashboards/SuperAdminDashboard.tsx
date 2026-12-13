@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Card } from '../../components/ui/Card';
 import { ChartPanel } from '../../components/ui/ChartPanel';
-import { FiUsers, FiLayers, FiCheckCircle, FiCloud, FiHeart, FiMapPin } from 'react-icons/fi';
+import { FiUsers, FiLayers, FiCheckCircle, FiHeart, FiMapPin } from 'react-icons/fi';
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Legend } from 'recharts';
 import { getDashboardOverview } from '../../api/admin';
 import { useTranslation } from 'react-i18next';
@@ -89,15 +89,6 @@ export default function SuperAdminDashboard() {
             { label: t('Total Tasks'), value: data.tasks.total },
             { label: t('Completed'), value: data.tasks.completed },
             { label: t('Pending'), value: data.tasks.pending },
-          ]}
-        />
-        <StatTile 
-          title={t("AI & Advisories")} 
-          icon={<FiCloud className="text-emerald-600" />}
-          items={[
-            { label: t('Total Queries'), value: data.ai.total },
-            { label: t('Disease Detections'), value: data.ai.disease },
-            { label: t('Advisories'), value: data.ai.advisory },
           ]}
         />
       </div>

@@ -64,7 +64,7 @@ export default function SalaryPaymentPage() {
   const [payrolls, setPayrolls] = useState<PayrollRow[]>([]);
   const [advances, setAdvances] = useState<AdvanceRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [method, setMethod] = useState('Cash');
+  const [method, setMethod] = useState('All');
 
   // New Payment Modal State
   const [payingAdvance, setPayingAdvance] = useState<AdvanceRow | null>(null);
@@ -117,16 +117,20 @@ export default function SalaryPaymentPage() {
     }
   };
 
-  // Every advance shows here - pending ones first, since this card offers the
-  // approve/reject actions and a hidden request can never be acted on.
+  // Advances for the selected payroll period - pending ones first, since this
+  // card offers the approve/reject actions.
+  const selectedPeriod = `${year}-${String(Number(month)).padStart(2, '0')}`;
   const reviewedAdvances = useMemo(
-    () => [...advances].sort((a, b) => {
+    () => advances
+      .filter((a) => String(a.payroll_month || '').slice(0, 7) === selectedPeriod)
+      .filter((a) => method === 'All' || normalizePaymentMethod(a.payment_method) === method)
+      .sort((a, b) => {
       const aPending = String(a.status || '').trim().toLowerCase() === 'pending' ? 0 : 1;
       const bPending = String(b.status || '').trim().toLowerCase() === 'pending' ? 0 : 1;
       if (aPending !== bPending) return aPending - bPending;
       return new Date(b.requested_at || 0).getTime() - new Date(a.requested_at || 0).getTime();
     }),
-    [advances],
+    [advances, selectedPeriod, method],
   );
 
   const reviewAdvance = async (id: string, action: 'Approve' | 'Reject') => {
@@ -225,6 +229,7 @@ export default function SalaryPaymentPage() {
           <label className="space-y-2">
             <span className="text-sm font-semibold text-slate-500">Payment Method</span>
             <select value={method} onChange={(e) => setMethod(e.target.value)} className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-slate-900">
+              <option value="All">All</option>
               {paymentMethods.map((item) => <option key={item}>{item}</option>)}
             </select>
           </label>
@@ -235,7 +240,7 @@ export default function SalaryPaymentPage() {
         {loading ? (
           <p className="text-slate-500">Loading...</p>
         ) : reviewedAdvances.length === 0 ? (
-          <p className="text-slate-500">No salary advance requests.</p>
+          <p className="text-slate-500">No salary advance requests for {selectedPeriod}{method !== 'All' ? ` (${method})` : ''}.</p>
         ) : (
           <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(320px,1fr))]">
             {reviewedAdvances.map((item) => {

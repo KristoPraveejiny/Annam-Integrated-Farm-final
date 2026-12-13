@@ -52,11 +52,6 @@ export const getAdminLivestock = async (): Promise<any> => {
   return response.data;
 };
 
-export const getAdminAIAdvisories = async (): Promise<any> => {
-  const response = await axios.get(`${API_BASE_URL}/ai-advisories`, getAuthHeaders());
-  return response.data;
-};
-
 export const getAdminDiseaseDetections = async (): Promise<any> => {
   const response = await axios.get(`${API_BASE_URL}/disease-detections`, getAuthHeaders());
   return response.data;

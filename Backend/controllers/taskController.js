@@ -169,8 +169,11 @@ async function calculateSmartVerification(images, currentHashes, prevHashes, not
 
 function normalizeDateInput(value) {
   if (!value) return null;
+  // pg hands a DATE column back as local midnight; toISOString() would turn
+  // 2026-09-20 00:00 +05:30 into "2026-09-19". Read it in local time instead.
   if (value instanceof Date && !Number.isNaN(value.getTime())) {
-    return value.toISOString().slice(0, 10);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
   }
 
   const asString = String(value).trim();
@@ -195,6 +198,43 @@ function normalizeTaskStatus(value) {
     .trim()
     .toLowerCase()
     .replace(/\s+/g, '_');
+}
+
+// A shift's 16:00-20:00 is wall-clock time on the farm. Written as a bare
+// `due_date + end_time` it is cast to timestamptz using whatever timezone the
+// database session happens to run in, so on a UTC server every evening deadline
+// landed 5.5 hours late and the missed-shift sweep fired the next morning.
+// Naming the zone makes the stored instant right wherever the server runs - the
+// same hazard the note at the top of revenueController.js describes.
+const FARM_TIME_ZONE = 'Asia/Colombo';
+
+// Kept in step with GRACE_HOURS in services/workforceCron.js: the window the
+// worker has to upload evidence after the shift ends.
+const GRACE_HOURS = 1;
+
+/**
+ * When the shift closed for a task, and when the grace window closes after it.
+ * The COALESCE chain is the one the sweep uses, so what the endpoints enforce
+ * and what the cron acts on cannot drift apart.
+ */
+async function getShiftWindow(taskId) {
+  const result = await pool.query(`
+    SELECT
+      COALESCE(t.shift_end_time, t.due_date + INTERVAL '1 day') AS deadline,
+      COALESCE(t.shift_end_time, t.due_date + INTERVAL '1 day') + ($2::int * INTERVAL '1 hour') AS grace_deadline,
+      COALESCE(t.shift_end_time, t.due_date + INTERVAL '1 day') < NOW() AS shift_over,
+      -- A manager reopen (evidence_reopened_until) keeps the window open past the grace period.
+      COALESCE(t.shift_end_time, t.due_date + INTERVAL '1 day') + ($2::int * INTERVAL '1 hour') < NOW()
+        AND COALESCE(t.evidence_reopened_until < NOW(), TRUE) AS grace_over,
+      t.evidence_reopened_until > NOW() AS reopened,
+      to_char(COALESCE(t.shift_end_time, t.due_date + INTERVAL '1 day') AT TIME ZONE $3, 'DD Mon YYYY HH12:MI AM') AS deadline_local,
+      s.shift_name
+    FROM tasks t
+    LEFT JOIN shifts s ON s.id = t.shift_id
+    WHERE t.id = $1
+  `, [taskId, GRACE_HOURS, FARM_TIME_ZONE]);
+
+  return result.rows[0] || null;
 }
 
 function monthKeyForDate(date = new Date()) {
@@ -467,8 +507,8 @@ export async function syncAttendanceFromCompletedTasks({ farmId, workerId = null
 
   if (month && year) {
     params.push(month, year);
-    filters.push(`EXTRACT(MONTH FROM COALESCE(t.completed_at, t.end_time, t.updated_at)) = $${params.length - 1}`);
-    filters.push(`EXTRACT(YEAR FROM COALESCE(t.completed_at, t.end_time, t.updated_at)) = $${params.length}`);
+    filters.push(`EXTRACT(MONTH FROM COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.end_time, t.updated_at)))) = $${params.length - 1}`);
+    filters.push(`EXTRACT(YEAR FROM COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.end_time, t.updated_at)))) = $${params.length}`);
   }
 
   const query = `
@@ -486,13 +526,13 @@ export async function syncAttendanceFromCompletedTasks({ farmId, workerId = null
       t.completion_percentage,
       t.approved_progress,
       sh.base_wage,
-      TO_CHAR(COALESCE(t.completed_at, t.end_time, t.updated_at), 'YYYY-MM-DD') AS attendance_date
+      TO_CHAR(COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.end_time, t.updated_at))), 'YYYY-MM-DD') AS attendance_date
     FROM tasks t
     LEFT JOIN shifts sh ON sh.id = t.shift_id
     LEFT JOIN shift_attendances sa
       ON sa.worker_id = t.assigned_to_user_id
       AND sa.shift_id = t.shift_id
-      AND sa.date = TO_CHAR(COALESCE(t.completed_at, t.end_time, t.updated_at), 'YYYY-MM-DD')::date
+      AND sa.date = TO_CHAR(COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.end_time, t.updated_at))), 'YYYY-MM-DD')::date
     WHERE t.farm_id = $1
       AND LOWER(t.status) IN ('completed', 'approved', 'rejected')
       AND t.assigned_to_user_id IS NOT NULL
@@ -565,7 +605,7 @@ export async function syncAttendanceFromCompletedTasks({ farmId, workerId = null
       t.id,
       t.assigned_to_user_id AS worker_id,
       COALESCE(NULLIF(sh.base_wage, 0), t.task_wage, 0) AS base_wage,
-      TO_CHAR(COALESCE(t.completed_at, t.end_time, t.updated_at), 'YYYY-MM-DD') AS attendance_date
+      TO_CHAR(COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.end_time, t.updated_at))), 'YYYY-MM-DD') AS attendance_date
     FROM tasks t
     LEFT JOIN shifts sh ON sh.id = t.shift_id
     WHERE t.farm_id = $1
@@ -616,9 +656,14 @@ async function validateTaskDate(req, res, dueDate) {
     return null;
   }
 
-  const todayResult = await pool.query('SELECT CURRENT_DATE AS today');
-  const todayValue = todayResult.rows[0]?.today;
-  const today = new Date(todayValue).toISOString().slice(0, 10);
+  // The farm's today, not the database server's. On a UTC database CURRENT_DATE
+  // is still yesterday for the first 5.5 hours of every Sri Lankan day, so a
+  // manager assigning work late at night could pick a date the form had already
+  // greyed out - and the task would be overdue the moment it was created.
+  const todayResult = await pool.query(
+    `SELECT (NOW() AT TIME ZONE '${FARM_TIME_ZONE}')::date::text AS today`
+  );
+  const today = todayResult.rows[0]?.today;
 
   if (normalizedDueDate < today) {
     res.status(400).json({ error: 'Task date cannot be earlier than today.' });
@@ -689,8 +734,8 @@ export async function createTask(req, res) {
       INSERT INTO tasks 
       (farm_id, title, description, crop_cycle_id, livestock_group_id, assigned_to_user_id, created_by_user_id, priority, due_date, status, shift_id, session, shift_start_time, shift_end_time, disease_report_id, attachment_url, attachment_name)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'Pending', $10, $11,
-              CASE WHEN $12::time IS NOT NULL AND $9::date IS NOT NULL THEN ($9::date + $12::time) ELSE NULL END,
-              CASE WHEN $13::time IS NOT NULL AND $9::date IS NOT NULL THEN ($9::date + $13::time) ELSE NULL END,
+              CASE WHEN $12::time IS NOT NULL AND $9::date IS NOT NULL THEN (($9::date + $12::time) AT TIME ZONE '${FARM_TIME_ZONE}') ELSE NULL END,
+              CASE WHEN $13::time IS NOT NULL AND $9::date IS NOT NULL THEN (($9::date + $13::time) AT TIME ZONE '${FARM_TIME_ZONE}') ELSE NULL END,
               $14, $15, $16)
       RETURNING *
     `, [
@@ -829,8 +874,8 @@ export async function updateTaskDetails(req, res) {
           due_date = $7,
           session = $8,
           shift_id = $9,
-          shift_start_time = CASE WHEN $12::time IS NOT NULL AND $7::date IS NOT NULL THEN ($7::date + $12::time) ELSE NULL END,
-          shift_end_time = CASE WHEN $13::time IS NOT NULL AND $7::date IS NOT NULL THEN ($7::date + $13::time) ELSE NULL END,
+          shift_start_time = CASE WHEN $12::time IS NOT NULL AND $7::date IS NOT NULL THEN (($7::date + $12::time) AT TIME ZONE '${FARM_TIME_ZONE}') ELSE NULL END,
+          shift_end_time = CASE WHEN $13::time IS NOT NULL AND $7::date IS NOT NULL THEN (($7::date + $13::time) AT TIME ZONE '${FARM_TIME_ZONE}') ELSE NULL END,
           updated_at = NOW()
       WHERE id = $10 AND farm_id = $11
       RETURNING *
@@ -995,6 +1040,15 @@ export async function startTask(req, res) {
       return res.status(400).json({ error: 'Task is not in a valid state to start', currentStatus });
     }
 
+    // Starting a shift that is already over would park the task at in_progress
+    // until the sweep moves it on, which reads as live work on both dashboards.
+    const window = await getShiftWindow(taskId);
+    if (window?.shift_over) {
+      return res.status(409).json({
+        error: `This shift ended on ${window.deadline_local}. You can no longer start this task - ask your manager to reassign it.`,
+      });
+    }
+
     const result = await pool.query(`
       UPDATE tasks
       SET status = 'in_progress', started_at = NOW(), actual_start_time = NOW(), updated_at = NOW()
@@ -1084,11 +1138,28 @@ export async function submitTaskEvidence(req, res) {
       return res.status(400).json({ error: 'Completion notes are required.' });
     }
 
-    const taskLookup = await pool.query('SELECT * FROM tasks WHERE id = $1 AND farm_id = $2 AND assigned_to_user_id = $3 AND status = \'In Progress\'', [taskId, farmId, userId]);
+    // startTask writes 'in_progress' while this used to look for 'In Progress',
+    // so the lookup never matched. Both spellings, plus the grace window that
+    // follows the shift, go through the same normalisation the sweep uses.
+    const workableStatuses = ['in_progress', 'work_pending_confirmation'];
+    const taskLookup = await pool.query(
+      `SELECT * FROM tasks
+        WHERE id = $1 AND farm_id = $2 AND assigned_to_user_id = $3
+          AND (LOWER(REPLACE(TRIM(status), ' ', '_')) = ANY($4::text[])
+               OR evidence_reopened_until > NOW())`,
+      [taskId, farmId, userId, workableStatuses]
+    );
     if (taskLookup.rows.length === 0) {
-      return res.status(404).json({ error: 'Task not found, unauthorized, or not In Progress' });
+      return res.status(404).json({ error: 'Task not found, unauthorized, or not in progress' });
     }
     const currentTask = taskLookup.rows[0];
+
+    const evidenceWindow = await getShiftWindow(taskId);
+    if (evidenceWindow?.grace_over) {
+      return res.status(409).json({
+        error: `The deadline for this task passed on ${evidenceWindow.deadline_local} (plus ${GRACE_HOURS} hour grace). Ask your manager to reopen it.`,
+      });
+    }
 
     // Call Strict AI Service
     let verification = await calculateAIEvidenceVerification(images, currentTask);
@@ -1116,14 +1187,17 @@ export async function submitTaskEvidence(req, res) {
       SET status = 'Waiting Manager Approval', 
           completed_at = NOW(), 
           end_time = NOW(),
-          working_hours = EXTRACT(EPOCH FROM (NOW() - started_at))/3600,
+          -- Hours worked stop at the shift end; a late (grace/reopened)
+          -- submission must not count the night in between as work.
+          working_hours = GREATEST(EXTRACT(EPOCH FROM (LEAST(NOW(), COALESCE(shift_end_time, NOW())) - started_at))/3600, 0),
           completion_percentage = 100,
           total_updates = total_updates + 1,
           updated_at = NOW(),
           needs_manager_review = true
-      WHERE id = $1 AND farm_id = $2 AND assigned_to_user_id = $3 AND status = 'In Progress'
+      WHERE id = $1 AND farm_id = $2 AND assigned_to_user_id = $3
+        AND LOWER(REPLACE(TRIM(status), ' ', '_')) = ANY($4::text[])
       RETURNING *
-    `, [taskId, farmId, userId]);
+    `, [taskId, farmId, userId, workableStatuses]);
 
     const countRes = await pool.query('SELECT COUNT(*) FROM task_updates WHERE task_id = $1', [taskId]);
     const updateNumber = parseInt(countRes.rows[0].count, 10) + 1;
@@ -1228,6 +1302,77 @@ export async function getTaskTimeline(req, res) {
   } catch (err) {
     console.error('Error fetching task timeline:', err);
     res.status(500).json({ error: 'Failed to fetch task timeline' });
+  }
+}
+
+// How long a reopened missed shift stays open for the worker to submit evidence.
+const REOPEN_HOURS = 24;
+
+/**
+ * A worker who missed the grace window can come back with a valid reason. The
+ * manager reopens the task: it goes back to work_pending_confirmation so the
+ * worker's Complete/evidence flow works again, and evidence_reopened_until keeps
+ * both the endpoints and the missed-shift sweep from closing it until then.
+ */
+export async function reopenMissedShift(req, res) {
+  try {
+    const userId = req.user.userId;
+    const farmId = await getDefaultFarmId(userId);
+    const taskId = req.params.id;
+    const reason = String(req.body.reason || '').trim();
+
+    if (!reason) {
+      return res.status(400).json({ error: 'A reason is required to reopen a missed shift.' });
+    }
+
+    const taskLookup = await pool.query('SELECT * FROM tasks WHERE id = $1 AND farm_id = $2 LIMIT 1', [taskId, farmId]);
+    if (taskLookup.rows.length === 0) {
+      return res.status(404).json({ error: 'Task not found or unauthorized' });
+    }
+    const task = taskLookup.rows[0];
+
+    if (normalizeTaskStatus(task.status) !== 'missed_shift') {
+      return res.status(409).json({ error: 'Only a missed shift can be reopened for evidence.' });
+    }
+
+    const updated = await pool.query(`
+      UPDATE tasks
+      SET status = 'work_pending_confirmation',
+          evidence_reopened_until = NOW() + ($2::int * INTERVAL '1 hour'),
+          evidence_reopen_reason = $3,
+          updated_at = NOW()
+      WHERE id = $1
+      RETURNING *
+    `, [taskId, REOPEN_HOURS, reason]);
+
+    // The sweep filed the worker Absent for this shift; drop that placeholder so
+    // an approved submission is not also counted as an absence.
+    const window = await getShiftWindow(taskId);
+    if (task.assigned_to_user_id && task.shift_id && window?.deadline) {
+      await pool.query(`
+        DELETE FROM shift_attendances
+        WHERE worker_id = $1 AND shift_id = $2 AND date = $3::timestamptz::date
+          AND shift_status = 'Absent' AND check_in_time IS NULL
+      `, [task.assigned_to_user_id, task.shift_id, window.deadline]);
+    }
+
+    await pool.query(`
+      INSERT INTO task_timeline (task_id, actor_id, action, previous_status, new_status, reason)
+      VALUES ($1, $2, $3, $4, $5, $6)
+    `, [taskId, userId, 'Reopen Missed Shift', task.status, 'work_pending_confirmation', `Reopened for evidence (${REOPEN_HOURS}h): ${reason}`]);
+
+    if (task.assigned_to_user_id) {
+      await pool.query(`
+        INSERT INTO notifications (user_id, farm_id, type, title, message, priority, channel)
+        VALUES ($1, $2, $3, $4, $5, 'high', 'Dashboard')
+      `, [task.assigned_to_user_id, farmId, 'EVIDENCE_REOPENED', 'Evidence Submission Reopened',
+        `Your manager reopened task "${task.title}". Submit your evidence within ${REOPEN_HOURS} hours.`]);
+    }
+
+    res.json({ message: 'Task reopened for evidence submission', task: updated.rows[0] });
+  } catch (err) {
+    console.error('Error reopening missed shift:', err);
+    res.status(500).json({ error: 'Failed to reopen task' });
   }
 }
 
@@ -1345,7 +1490,10 @@ export async function reviewTask(req, res) {
       await ensureRejectionLedgerEntry({ farmId, workerId, taskId, baseWage: rejectionBaseWage });
     }
 
-    const attendanceDate = normalizeDateInput(updatedTask.completed_at || updatedTask.end_time || updatedTask.updated_at || new Date()) || new Date().toISOString().slice(0, 10);
+    // Attendance and pay belong to the day the task was assigned for, not the day
+    // the evidence arrived or was approved - a reopened missed shift is submitted
+    // a day late but is still that day's work.
+    const attendanceDate = normalizeDateInput(updatedTask.due_date || updatedTask.completed_at || updatedTask.end_time || updatedTask.updated_at || new Date()) || new Date().toISOString().slice(0, 10);
 
     // A rejected task still counts as worked time: record/keep attendance paying the reduced wage.
     if (status === 'rejected' && updatedTask.shift_id) {
@@ -1420,7 +1568,7 @@ export async function reviewTask(req, res) {
           SET completed_at = COALESCE(completed_at, $2::timestamptz),
               working_hours = COALESCE(
                 NULLIF(working_hours, 0),
-                GREATEST(EXTRACT(EPOCH FROM ($2::timestamptz - COALESCE(started_at, $2::timestamptz))) / 3600, 0)
+                GREATEST(EXTRACT(EPOCH FROM (LEAST($2::timestamptz, COALESCE(shift_end_time, $2::timestamptz)) - COALESCE(started_at, $2::timestamptz))) / 3600, 0)
               )
           WHERE id = $1
           RETURNING completed_at, working_hours
@@ -1467,7 +1615,7 @@ export async function reviewTask(req, res) {
             AND t.assigned_to_user_id = $2
             AND t.shift_id = $3
             AND LOWER(t.status) IN ('approved', 'completed')
-            AND DATE(COALESCE(t.completed_at, t.end_time, t.updated_at)) = $4::date
+            AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.end_time, t.updated_at))) = $4::date
         `, [farmId, workerId, updatedTask.shift_id, attendanceDate]);
 
         const totals = shiftTotals.rows[0] || {};
@@ -1600,6 +1748,31 @@ export async function addActivityUpdate(req, res) {
     }
     const currentTask = taskLookup.rows[0];
 
+    // Evidence is accepted during the shift and through the grace window that
+    // follows it, and nowhere else. Without this an update could land hours
+    // late on a task the sweep had already closed - or, worse, leave a
+    // never-finished task reading as in_progress indefinitely, because a
+    // non-final update does not touch the status at all.
+    const window = await getShiftWindow(taskId);
+    // While a manager reopen is running the task counts as awaiting evidence,
+    // even if a sweep has flipped the stored status back to missed_shift.
+    let currentTaskStatus = normalizeTaskStatus(currentTask.status);
+    if (currentTaskStatus === 'missed_shift' && window?.reopened) {
+      currentTaskStatus = 'work_pending_confirmation';
+    }
+
+    if (['missed_shift', 'approved', 'rejected', 'cancelled'].includes(currentTaskStatus)) {
+      return res.status(409).json({
+        error: `This task is closed (${currentTaskStatus.replace(/_/g, ' ')}) and no longer accepts updates.`,
+      });
+    }
+
+    if (window?.grace_over) {
+      return res.status(409).json({
+        error: `The deadline for this task passed on ${window.deadline_local} (plus ${GRACE_HOURS} hour grace). Ask your manager to reopen it.`,
+      });
+    }
+
     const prevUpdatesRes = await pool.query('SELECT images FROM task_updates WHERE task_id = $1 ORDER BY created_at DESC LIMIT 1', [taskId]);
     let prevImages = [];
     if (prevUpdatesRes.rows.length > 0 && prevUpdatesRes.rows[0].images) {
@@ -1634,6 +1807,15 @@ export async function addActivityUpdate(req, res) {
 
     const newCompletion = parseInt(progressPercentage, 10) || 0;
     const isFinalUpdate = req.body.isFinal === 'true' || newCompletion >= 100;
+
+    // Once the shift is over the only thing left to send is the finished work.
+    // A progress update here would be recorded and change nothing, and the task
+    // would still go missed when the grace window closes.
+    if (currentTaskStatus === 'work_pending_confirmation' && !isFinalUpdate) {
+      return res.status(409).json({
+        error: 'The shift has ended. Use Complete to submit your final evidence - progress updates are no longer accepted.',
+      });
+    }
 
     const insertRes = await pool.query(
       `INSERT INTO task_updates (task_id, farmer_id, notes, activity_type, progress_percentage, device_info, network_status, is_final, images, update_number, status, verification_score, risk_level, ai_confidence, verification_result, ai_explanation, fraud_summary, evidence_completeness) 
@@ -1674,7 +1856,21 @@ export async function addActivityUpdate(req, res) {
     await pool.query(`
         INSERT INTO task_timeline (task_id, actor_id, action, previous_status, new_status, reason)
         VALUES ($1, $2, $3, $4, $5, $6)
-    `, [taskId, userId, isFinalUpdate ? 'Submit Evidence' : 'Activity Update', currentTask.status, isFinalUpdate ? 'waiting_manager_approval' : currentTask.status, 'Submitted evidence/update from mobile app']);
+    `, [
+      taskId,
+      userId,
+      isFinalUpdate ? 'Submit Evidence' : 'Activity Update',
+      currentTask.status,
+      isFinalUpdate ? 'waiting_manager_approval' : currentTask.status,
+      // A submission inside the grace window is valid but late; saying so on the
+      // timeline is the only way the manager can tell it apart from one that
+      // arrived during the shift.
+      window?.reopened
+        ? 'Submitted after the manager reopened the missed shift'
+        : window?.shift_over
+        ? `Submitted after the shift ended (deadline ${window.deadline_local}), within the ${GRACE_HOURS} hour grace period`
+        : 'Submitted evidence/update from mobile app',
+    ]);
 
     res.status(201).json({ message: 'Activity update submitted successfully', update: insertRes.rows[0], verification });
   } catch (err) {
@@ -1719,7 +1915,7 @@ async function reverseTaskEarnings({ farmId, managerId, workerId, taskId, shiftI
       WHERE t.farm_id = $1
         AND t.assigned_to_user_id = $2
         AND t.shift_id = $3
-        AND DATE(COALESCE(t.completed_at, t.end_time, t.updated_at)) = $4::date
+        AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.end_time, t.updated_at))) = $4::date
     ) r
     WHERE sa.worker_id = $2 AND sa.shift_id = $3 AND sa.date = $4::date
   `, [farmId, workerId, shiftId, effectiveDate]);
@@ -1743,7 +1939,7 @@ export async function reviewTaskUpdate(req, res) {
     }
 
     const updateLookup = await pool.query(`
-      SELECT tu.*, t.id as task_id, t.title as task_title, t.task_wage, t.assigned_to_user_id, t.shift_id
+      SELECT tu.*, t.id as task_id, t.title as task_title, t.task_wage, t.assigned_to_user_id, t.shift_id, t.due_date::text AS task_due_date
       FROM task_updates tu
       JOIN tasks t ON tu.task_id = t.id
       WHERE tu.id = $1 AND t.farm_id = $2 LIMIT 1
@@ -1778,7 +1974,7 @@ export async function reviewTaskUpdate(req, res) {
       // Update shift_attendances to reflect payable wage
       let fullShiftWage = 0;
       let payableWage = 0;
-      const attendanceDate = normalizeDateInput(update.created_at) || new Date().toISOString().slice(0, 10);
+      const attendanceDate = normalizeDateInput(update.task_due_date || update.created_at) || new Date().toISOString().slice(0, 10);
       
       if (update.shift_id) {
         const shiftRes = await pool.query(`SELECT base_wage FROM shifts WHERE id = $1`, [update.shift_id]);
@@ -1829,7 +2025,7 @@ export async function reviewTaskUpdate(req, res) {
             AND t.assigned_to_user_id = $2
             AND t.shift_id = $3
             AND LOWER(t.status) IN ('approved', 'completed')
-            AND DATE(COALESCE(t.completed_at, t.end_time, t.updated_at)) = $4::date
+            AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.end_time, t.updated_at))) = $4::date
         `, [farmId, update.assigned_to_user_id, update.shift_id, attendanceDate]);
         const aggregatedHours = Number(shiftTotals.rows[0]?.total_hours || 0);
 
@@ -1900,7 +2096,7 @@ export async function reviewTaskUpdate(req, res) {
         workerId: update.assigned_to_user_id,
         taskId: update.task_id,
         shiftId: update.shift_id,
-        effectiveDate: normalizeDateInput(update.created_at) || new Date().toISOString().slice(0, 10),
+        effectiveDate: normalizeDateInput(update.task_due_date || update.created_at) || new Date().toISOString().slice(0, 10),
         reasonStatus: 'Reversed - Rework Required',
       });
     }
@@ -1930,7 +2126,7 @@ export async function reviewTaskUpdate(req, res) {
         workerId: update.assigned_to_user_id,
         taskId: update.task_id,
         shiftId: update.shift_id,
-        effectiveDate: normalizeDateInput(update.created_at) || new Date().toISOString().slice(0, 10),
+        effectiveDate: normalizeDateInput(update.task_due_date || update.created_at) || new Date().toISOString().slice(0, 10),
         reasonStatus: 'Reversed - Update Rejected',
       });
     }

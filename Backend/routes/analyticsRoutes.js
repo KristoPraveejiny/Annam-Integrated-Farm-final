@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   getHarvestAnalytics,
+  getLivestockAnalytics,
   listHarvestExpenses,
   updateHarvestExpenses,
   createHarvestRecord,
@@ -20,6 +21,9 @@ router.use(verifyToken);
 
 // Harvest revenue, expenses and price analytics for the user's farm.
 router.get('/harvest', getHarvestAnalytics);
+
+// The livestock counterpart: production revenue against livestock costs.
+router.get('/livestock', getLivestockAnalytics);
 
 // Expense management. Super admins see every farm; managers see their own.
 router.get('/expenses', listHarvestExpenses);

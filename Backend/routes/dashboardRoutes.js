@@ -157,14 +157,14 @@ router.get('/workforce-attendance', verifyToken, async (req, res) => {
             FROM tasks t
             WHERE t.assigned_to_user_id = sa.worker_id
               AND t.shift_id = sa.shift_id
-              AND DATE(COALESCE(t.completed_at, t.end_time, t.updated_at)) = DATE(sa.date)
+              AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.end_time, t.updated_at))) = DATE(sa.date)
           ) as task_title,
           COALESCE(
             s.shift_name,
             (
               SELECT session::text FROM tasks t
               WHERE t.assigned_to_user_id = sa.worker_id
-                AND DATE(COALESCE(t.completed_at, t.end_time, t.updated_at)) = DATE(sa.date)
+                AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.end_time, t.updated_at))) = DATE(sa.date)
               LIMIT 1
             )
           ) as session,

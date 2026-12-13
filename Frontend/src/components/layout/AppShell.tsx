@@ -9,6 +9,7 @@ import { dashboardBadges } from '../../data/mock';
 import { Button } from '../ui/Button';
 import { apiFetch } from '../../utils/apiFetch';
 import { clearSession } from '../../utils/logout';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 
 type NavItem = {
   label: string;
@@ -34,6 +35,7 @@ export function AppShell({ role, items, children }: AppShellProps) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [showSearchResults, setShowSearchResults] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
 
   const unreadCount = notifications.filter(n => !n.read_at).length;
   const normalizedSearch = searchTerm.trim().toLowerCase();
@@ -99,6 +101,7 @@ export function AppShell({ role, items, children }: AppShellProps) {
   }, []);
 
   const handleLogout = async () => {
+    setConfirmLogout(false);
     await clearSession();
     // replace: true so the browser Back button cannot return to the dashboard.
     navigate('/login', { replace: true });
@@ -168,7 +171,7 @@ export function AppShell({ role, items, children }: AppShellProps) {
                       type="button"
                       onClick={() => {
                         setMobileOpen(false);
-                        handleLogout();
+                        setConfirmLogout(true);
                       }}
                       className="flex w-full items-center gap-3 rounded-2xl border border-transparent px-4 py-3 text-left text-sm font-medium tracking-wide text-white/72 transition duration-300 hover:border-white/10 hover:bg-white/6 hover:text-white"
                     >
@@ -332,6 +335,17 @@ export function AppShell({ role, items, children }: AppShellProps) {
       ) : null}
 
       {mobileOpen ? <button type="button" className="fixed inset-0 z-30 bg-slate-950/70 backdrop-blur-sm lg:hidden" aria-label="Close navigation" onClick={() => setMobileOpen(false)} /> : null}
+
+      <ConfirmDialog
+        open={confirmLogout}
+        title={t('Log out?')}
+        description={t('You will be signed out and returned to the login page.')}
+        confirmLabel={t('Log out')}
+        cancelLabel={t('Cancel')}
+        destructive
+        onConfirm={handleLogout}
+        onCancel={() => setConfirmLogout(false)}
+      />
     </div>
   );
 }

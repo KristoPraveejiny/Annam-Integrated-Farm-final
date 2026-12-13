@@ -30,6 +30,8 @@ import auditRoutes from './routes/auditRoutes.js';
 import diseaseReportRoutes from './routes/diseaseReportRoutes.js';
 import importRoutes from './routes/importRoutes.js';
 import analyticsRoutes from './routes/analyticsRoutes.js';
+import revenueRoutes from './routes/revenueRoutes.js';
+import livestockExpenseRoutes from './routes/livestockExpenseRoutes.js';
 import leaveRoutes from './routes/leaveRoutes.js';
 import { verifyToken } from './authMiddleware.js';
 import './services/workforceCron.js';
@@ -89,6 +91,10 @@ app.use('/api/attendance', attendanceRoutes);
 app.use('/api/audit', auditRoutes);
 app.use('/api/import', importRoutes);
 app.use('/api/analytics', analyticsRoutes);
+app.use('/api/revenue', revenueRoutes);
+// A distinct top-level path rather than /api/livestock/expenses, so it cannot
+// be intercepted by the livestock router mounted above.
+app.use('/api/livestock-expenses', livestockExpenseRoutes);
 app.use('/api/leave-requests', leaveRoutes);
 
 const PORT = process.env.PORT || 5001;

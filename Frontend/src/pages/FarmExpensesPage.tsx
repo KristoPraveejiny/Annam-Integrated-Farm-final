@@ -4,6 +4,7 @@ import { FiAlertCircle, FiPlus, FiX } from 'react-icons/fi';
 import { Card } from '../components/ui/Card';
 import { SectionHeading } from '../components/ui/SectionHeading';
 import { apiFetch } from '../utils/apiFetch';
+import LivestockExpensesPanel from './expenses/LivestockExpensesPanel';
 
 type ExpenseRow = {
   id: string;
@@ -82,6 +83,10 @@ export default function FarmExpensesPage({ scope = 'manager' }: { scope?: 'manag
   // exists for oversight, so it offers no way to add or amend another farm's
   // figures. The farm manager owns the data and keeps the write controls.
   const canEdit = scope !== 'admin';
+  // Crop costs hang off harvest batches and livestock costs stand alone, so the
+  // two are different shapes; they share this page as tabs rather than being
+  // forced into one table.
+  const [tab, setTab] = useState<'crops' | 'livestock'>('crops');
   const [rows, setRows] = useState<ExpenseRow[]>([]);
   const [totals, setTotals] = useState<Totals | null>(null);
   const [loading, setLoading] = useState(true);
@@ -279,9 +284,28 @@ export default function FarmExpensesPage({ scope = 'manager' }: { scope?: 'manag
       <SectionHeading
         eyebrow={scope === 'admin' ? 'Administration' : 'Farm Manager'}
         title="Farm Expenses"
-        description="Record the cost of every harvest batch. Revenue reported across the app is shown after these expenses are deducted."
+        description="What the farm spends, on crops and on livestock. Revenue reported across the app is shown after these expenses are deducted."
         tone="light"
       />
+
+      <div className="flex gap-2 rounded-2xl border border-slate-200 bg-slate-100 p-1.5" role="tablist">
+        {([['crops', 'Crops'], ['livestock', 'Livestock']] as const).map(([key, label]) => (
+          <button
+            key={key}
+            role="tab"
+            aria-selected={tab === key}
+            onClick={() => setTab(key)}
+            className={`flex-1 rounded-xl px-5 py-2.5 text-sm font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+              tab === key ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'livestock' ? <LivestockExpensesPanel scope={scope} /> : (
+      <>
 
       <Card title="Filter" subtitle="Narrow the harvest batches shown below">
         <div className="flex flex-wrap items-end justify-between gap-4">
@@ -420,6 +444,9 @@ export default function FarmExpensesPage({ scope = 'manager' }: { scope?: 'manag
           </div>
         )}
       </Card>
+
+      </>
+      )}
 
       {showAdd && (
         <div

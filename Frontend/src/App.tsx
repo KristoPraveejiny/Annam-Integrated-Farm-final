@@ -17,6 +17,7 @@ import OtpVerificationPage from './pages/auth/OtpVerificationPage';
 import RegisterPage from './pages/auth/RegisterPage';
 import ReportsAnalyticsPage from './pages/ReportsAnalyticsPage';
 import FarmExpensesPage from './pages/FarmExpensesPage';
+import RevenuePage from './pages/RevenuePage';
 import ProductionRecordsPage from './pages/ProductionRecordsPage';
 import LivestockProductionPage from './pages/LivestockProductionPage';
 import WorkforceManagementPage from './pages/WorkforceManagementPage';
@@ -174,6 +175,11 @@ export default function App() {
           <FarmExpensesPage scope="admin" />
         </AppShell>
       } />
+      <Route path="/dashboard/super-admin/revenue" element={
+        <AppShell role="super-admin" items={publicNavItems['super-admin']}>
+          <RevenuePage scope="admin" />
+        </AppShell>
+      } />
       <Route path="/dashboard/super-admin/production-records" element={
         <AppShell role="super-admin" items={publicNavItems['super-admin']}>
           <ProductionRecordsPage scope="admin" />
@@ -248,6 +254,11 @@ export default function App() {
       <Route path="/dashboard/farm-manager/expenses" element={
         <AppShell role="farm-manager" items={publicNavItems['farm-manager']}>
           <FarmExpensesPage scope="manager" />
+        </AppShell>
+      } />
+      <Route path="/dashboard/farm-manager/revenue" element={
+        <AppShell role="farm-manager" items={publicNavItems['farm-manager']}>
+          <RevenuePage scope="manager" />
         </AppShell>
       } />
       <Route path="/dashboard/farm-manager/production-records" element={

@@ -66,6 +66,28 @@ body {
   }
 }
 
+/* Chrome paints autofilled fields with an opaque pale background (#E8F0FE),
+   which overrides the translucent dark .farm-input and leaves the light text
+   and the password reveal icon nearly invisible.
+
+   Current Chrome ignores both `background-color` and the old
+   long-`transition` delay trick here, so the fill has to be overpainted with a
+   large inset shadow. That forces an opaque colour, so it is set to the tone
+   the translucent field actually composites to over the page backdrop —
+   sampled from a rendered field — keeping an autofilled box looking like the
+   empty one beside it.
+
+   Outside @layer components so it beats the .farm-input utilities. */
+.farm-input:-webkit-autofill,
+.farm-input:-webkit-autofill:hover,
+.farm-input:-webkit-autofill:focus,
+.farm-input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px rgb(93, 116, 118) inset;
+  box-shadow: 0 0 0 1000px rgb(93, 116, 118) inset;
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.9);
+  caret-color: rgba(255, 255, 255, 0.9);
+}
+
 .thin-scrollbar {
   scrollbar-width: thin;
   scrollbar-color: rgba(16, 185, 129, 0.35) transparent;

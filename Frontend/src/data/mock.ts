@@ -1,4 +1,4 @@
-import { FiBarChart2, FiBell, FiBox, FiCloud, FiDollarSign, FiHome, FiInbox, FiLayers, FiMessageCircle, FiSettings, FiShoppingBag, FiUser, FiUsers, FiAlertTriangle, FiCheckCircle, FiMapPin, FiDroplet, FiHeart, FiActivity, FiClipboard, FiPackage, FiCalendar, FiLogOut } from 'react-icons/fi';
+import { FiBarChart2, FiBell, FiBox, FiCloud, FiDollarSign, FiHome, FiInbox, FiLayers, FiMessageCircle, FiSettings, FiShoppingBag, FiUser, FiUsers, FiAlertTriangle, FiCheckCircle, FiMapPin, FiDroplet, FiHeart, FiActivity, FiClipboard, FiPackage, FiCalendar, FiLogOut, FiTrendingUp } from 'react-icons/fi';
 
 export const metrics = [
   { label: 'Total Fields', value: '48', delta: '+12%', color: 'from-emerald-500 to-lime-400' },
@@ -66,6 +66,7 @@ export const publicNavItems = {
     { label: 'Salary & Payment Monitoring', href: '/dashboard/super-admin/salary-payment', icon: FiDollarSign },
     { label: 'Marketplace Management', href: '/dashboard/super-admin/marketplace', icon: FiShoppingBag },
     { label: 'Farm Expenses', href: '/dashboard/super-admin/expenses', icon: FiDollarSign },
+    { label: 'Revenue', href: '/dashboard/super-admin/revenue', icon: FiTrendingUp },
     { label: 'Production Records', href: '/dashboard/super-admin/production-records', icon: FiPackage },
     { label: 'Livestock Production', href: '/dashboard/super-admin/livestock-production', icon: FiHeart },
     { label: 'Reports & Analytics', href: '/dashboard/super-admin/reports', icon: FiBarChart2 },
@@ -92,6 +93,7 @@ export const publicNavItems = {
     { label: 'Salary Payment', href: '/dashboard/farm-manager/salary-payment', icon: FiDollarSign },
     { label: 'Salary Report', href: '/dashboard/farm-manager/salary-report', icon: FiBarChart2 },
     { label: 'Farm Expenses', href: '/dashboard/farm-manager/expenses', icon: FiDollarSign },
+    { label: 'Revenue', href: '/dashboard/farm-manager/revenue', icon: FiTrendingUp },
     { label: 'Production Records', href: '/dashboard/farm-manager/production-records', icon: FiPackage },
     { label: 'Livestock Production', href: '/dashboard/farm-manager/livestock-production', icon: FiHeart },
     { label: 'Analytics', href: '/dashboard/farm-manager/reports', icon: FiBarChart2 },

@@ -17,7 +17,8 @@ import {
   reviewTaskUpdate,
   getTaskEvidence,
   getWorkerVerificationHistory,
-  getEvidenceVersions
+  getEvidenceVersions,
+  reopenMissedShift
 } from '../controllers/taskController.js';
 import upload from '../uploadMiddleware.js';
 
@@ -43,6 +44,7 @@ router.get('/:id/timeline', getTaskTimeline);
 router.get('/worker-history/:workerId', authorizeRole(['farm_manager', 'super_admin']), getWorkerVerificationHistory);
 router.get('/:id/evidence-versions', authorizeRole(['farm_manager', 'super_admin']), getEvidenceVersions);
 router.put('/:id/review', authorizeRole(['farm_manager', 'super_admin']), reviewTask);
+router.put('/:id/reopen-evidence', authorizeRole(['farm_manager', 'super_admin']), reopenMissedShift);
 router.put('/update/:updateId/review', authorizeRole(['farm_manager', 'super_admin']), reviewTaskUpdate);
 
 export default router;

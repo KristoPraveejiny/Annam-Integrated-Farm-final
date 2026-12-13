@@ -424,14 +424,14 @@ export const getMyEarnings = async (req, res) => {
             FROM tasks t
             WHERE t.assigned_to_user_id = sa.worker_id
               AND (t.shift_id = sa.shift_id OR (t.shift_id IS NULL AND sa.shift_id IS NULL))
-              AND DATE(COALESCE(t.completed_at, t.end_time, t.updated_at)) = DATE(sa.date)
+              AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.end_time, t.updated_at))) = DATE(sa.date)
           ) as task_title,
           COALESCE(
             s.shift_name,
             (
               SELECT session::text FROM tasks t
               WHERE t.assigned_to_user_id = sa.worker_id
-                AND DATE(COALESCE(t.completed_at, t.end_time, t.updated_at)) = DATE(sa.date)
+                AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.end_time, t.updated_at))) = DATE(sa.date)
               LIMIT 1
             )
           ) as session,
@@ -1089,9 +1089,12 @@ export const processSalaryPayment = async (req, res) => {
     const managerId = req.user.userId;
     const farmId = await getDefaultFarmId(managerId);
     let payrollId = req.params.id;
-    const { paymentMethod, transactionReference, notes, bonus } = req.body;
+    const { notes, bonus } = req.body;
+    const paymentMethod = req.body.paymentMethod || req.body.payment_method;
+    const transactionReference = req.body.transactionReference ?? req.body.transaction_reference;
 
     if (!paymentMethod) {
+      client.release();
       return res.status(400).json({ error: 'Payment method is required' });
     }
 

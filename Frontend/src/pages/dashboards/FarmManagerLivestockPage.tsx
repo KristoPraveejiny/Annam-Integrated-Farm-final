@@ -87,6 +87,12 @@ export default function FarmManagerLivestockPage() {
 
   const currentTimeString = new Date().toTimeString().slice(0, 5);
 
+  // A feeding is planned, never backdated: the worker cannot go and do it
+  // yesterday. Local time, so the floor is the manager's today rather than a
+  // UTC day that has already turned. Matches how crop tasks are assigned.
+  const todayDate = new Date().toLocaleDateString('en-CA');
+  const [scheduleDateFloor, setScheduleDateFloor] = useState(todayDate);
+
   const fetchLivestock = async () => {
   try {
     const tokenRaw = localStorage.getItem('token');
@@ -210,6 +216,12 @@ export default function FarmManagerLivestockPage() {
   const openScheduleForm = (schedule?: FeedSchedule) => {
     if (schedule) {
       setEditingScheduleId(schedule.id);
+      // An already-planned feeding keeps the date it was given, even if that day
+      // has since passed - otherwise its notes or worker could never be
+      // corrected. It still cannot be moved further back.
+      setScheduleDateFloor(
+        schedule.scheduledDate ? String(schedule.scheduledDate).slice(0, 10) : todayDate,
+      );
       setScheduleForm({
         livestockId: schedule.livestockId || '',
         feedAmount: schedule.feedAmount || '',
@@ -221,6 +233,7 @@ export default function FarmManagerLivestockPage() {
       });
     } else {
       setEditingScheduleId(null);
+      setScheduleDateFloor(todayDate);
       setScheduleForm(emptyScheduleForm);
     }
     setShowScheduleForm(true);
@@ -231,6 +244,9 @@ export default function FarmManagerLivestockPage() {
     if (!scheduleForm.livestockId) return notifyError(t('Select an animal for this feeding'));
     if (!scheduleForm.shiftId) return notifyError(t('Select a work shift for this feeding'));
     if (!scheduleForm.assignedWorkerId) return notifyError(t('Assign a worker to this feeding'));
+    if (scheduleForm.scheduledDate && scheduleForm.scheduledDate < scheduleDateFloor) {
+      return notifyError(t('Feeding date cannot be earlier than today.'));
+    }
 
     setSavingSchedule(true);
     try {
@@ -720,7 +736,13 @@ export default function FarmManagerLivestockPage() {
 
                 <label className="block">
                   <span className="mb-2 block text-xs font-semibold uppercase tracking-[0.2em] text-emerald-200/70">{t("Scheduled Date")}</span>
-                  <input type="date" className="farm-input" value={scheduleForm.scheduledDate} onChange={(e) => setScheduleForm({ ...scheduleForm, scheduledDate: e.target.value })} />
+                  <input
+                    type="date"
+                    className="farm-input"
+                    min={scheduleDateFloor}
+                    value={scheduleForm.scheduledDate}
+                    onChange={(e) => setScheduleForm({ ...scheduleForm, scheduledDate: e.target.value })}
+                  />
                 </label>
 
                 {/* Feedings are scheduled by work shift, the same way crop tasks

@@ -5,6 +5,7 @@ import { SectionHeading } from '../../components/ui/SectionHeading';
 import { FiCheckCircle, FiClock, FiMessageSquare } from 'react-icons/fi';
 import { useTranslation } from 'react-i18next';
 import { notifyError, notifySuccess } from '../../utils/notifications';
+import { normalizeTaskStatus, taskStatusClass, taskStatusLabel } from '../../utils/taskStatus';
 
 import { useNavigate } from 'react-router-dom';
 import { DiseaseReportPanel } from '../../components/tasks/DiseaseReportPanel';
@@ -79,14 +80,13 @@ export default function FarmerTasksPage() {
     fetchTasks();
   }, []);
 
-  const normalizeTaskStatus = (status: string | undefined | null) =>
-    String(status || '')
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, '_');
+  // The manager reopened a missed shift: evidence is accepted until this passes.
+  const isReopened = (task: any) =>
+    !!task.evidence_reopened_until && new Date(task.evidence_reopened_until).getTime() > Date.now();
 
   const getDisplayStatus = (task: any) => {
     const status = normalizeTaskStatus(task.status);
+    if (status === 'missed_shift' && isReopened(task)) return 'work_pending_confirmation';
     if (status === 'approved' && (task.completion_percentage || 0) < 100) {
       return 'in_progress';
     }
@@ -290,23 +290,33 @@ export default function FarmerTasksPage() {
                     <td className="px-6 py-4 capitalize">{t(task.priority)}</td>
                     <td className="px-6 py-4">{task.due_date ? new Date(task.due_date).toLocaleDateString() : t('N/A')}</td>
                     <td className="px-6 py-4">
-                      <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider border ${
-                        getDisplayStatus(task) === 'approved' || getDisplayStatus(task) === 'completed' || getDisplayStatus(task) === 'done'
-                          ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                          : getDisplayStatus(task) === 'in_progress'
-                            ? 'bg-blue-500/10 text-blue-400 border-blue-500/20'
-                            : getDisplayStatus(task) === 'waiting_for_manager_approval' || getDisplayStatus(task) === 'waiting_manager_approval'
-                              ? 'bg-violet-500/10 text-violet-300 border-violet-500/20'
-                              : getDisplayStatus(task) === 'rejected'
-                                ? 'bg-red-500/10 text-red-400 border-red-500/20'
-                                : 'bg-amber-500/10 text-amber-400 border-amber-500/20'
-                      }`}>{String(getDisplayStatus(task)).replace(/_/g, ' ')}</span>
+                      <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider border ${taskStatusClass(getDisplayStatus(task))}`}>
+                        {t(taskStatusLabel(getDisplayStatus(task)))}
+                      </span>
                     </td>
                     <td className="px-6 py-4 text-right space-x-2 whitespace-nowrap">
                       {getDisplayStatus(task) === 'pending' && (
                         <Button variant="ghost" onClick={() => updateTaskStatus(task.id, 'in_progress')} className="!p-2 text-blue-400 hover:text-blue-300" title="Start Task">
                           <FiClock className="mr-1 inline" /> {t("Start Work")}
                         </Button>
+                      )}
+                      {/* The shift is over but the grace window is not: the only
+                          thing left to send is the finished work, so Complete is
+                          offered on its own. */}
+                      {getDisplayStatus(task) === 'work_pending_confirmation' && (
+                        <Button
+                          variant="ghost"
+                          onClick={() => updateTaskStatus(task.id, 'done')}
+                          className="!p-2 text-amber-300 hover:text-amber-200"
+                          title={isReopened(task)
+                            ? `Reopened by manager - upload before ${new Date(task.evidence_reopened_until).toLocaleString()}`
+                            : 'Upload evidence before the grace period ends'}
+                        >
+                          <FiCheckCircle className="mr-1 inline" /> {t("Upload evidence")}
+                        </Button>
+                      )}
+                      {getDisplayStatus(task) === 'missed_shift' && (
+                        <span className="text-xs text-slate-500">{t('Shift closed without evidence')}</span>
                       )}
                       {(getDisplayStatus(task) === 'in_progress' || (getDisplayStatus(task) === 'approved' && (task.completion_percentage || 0) < 100)) && (
                         <>

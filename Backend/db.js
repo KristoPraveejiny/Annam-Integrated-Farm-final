@@ -28,4 +28,18 @@ const databaseConfig = process.env.DATABASE_URL
 
 const pool = new Pool(databaseConfig);
 
+/**
+ * Keep a dropped idle connection from taking the whole server down.
+ *
+ * pg emits 'error' on the Pool when a connection sitting idle in it dies. Supabase's
+ * pooler closes idle connections as a matter of course, so this fires in normal
+ * operation - and with no listener attached, node treats it as an unhandled 'error'
+ * event and exits the process. The backend was dying that way mid-session with
+ * "read ECONNRESET", which looks like a crash but is only a discarded idle socket:
+ * the pool replaces it on the next query, and nothing else needs to happen here.
+ */
+pool.on('error', (err) => {
+  console.error('Postgres idle client error (connection discarded, pool continues):', err.message);
+});
+
 export { pool };

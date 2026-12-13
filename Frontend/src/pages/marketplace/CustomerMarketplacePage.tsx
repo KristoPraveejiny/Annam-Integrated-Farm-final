@@ -6,6 +6,10 @@ import { resolveMediaUrl } from '../../utils/mediaUrl';
 import { useTranslation } from 'react-i18next';
 import { notifyError, notifySuccess } from '../../utils/notifications';
 
+// Quantities come back as DB decimals ("36.000"), so drop the trailing zeros.
+const quantity = (value: string | number) =>
+  Number(value || 0).toLocaleString('en-LK', { maximumFractionDigits: 3 });
+
 export default function CustomerMarketplacePage() {
   const { t } = useTranslation();
   const [products, setProducts] = useState<any[]>([]);
@@ -105,7 +109,7 @@ export default function CustomerMarketplacePage() {
                 <p className="text-sm text-gray-500 mt-1">{p.farm_name}</p>
                 <p className="text-xs text-gray-500 mt-2 mb-4 flex-1 line-clamp-2">{p.description}</p>
                 <div className="flex justify-between items-center mt-auto pt-4 border-t border-gray-100">
-                  <span className="text-sm text-gray-600 font-medium">{p.available_quantity} {p.unit} {t("available")}</span>
+                  <span className="text-sm text-gray-600 font-medium">{quantity(p.available_quantity)} {p.unit} {t("available")}</span>
                   <div className="flex items-center gap-2">
                     <input 
                       type="number" 

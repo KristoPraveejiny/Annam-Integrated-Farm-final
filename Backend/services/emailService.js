@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 
 // Create a transporter. For development, we'll use ethereal.email if SMTP config is missing.
 let transporter;
+let transporterFailed = false;
 
 async function initTransporter() {
   if (process.env.SMTP_HOST) {
@@ -40,8 +41,17 @@ async function initTransporter() {
 initTransporter().catch(err => console.error('Error initializing email transporter:', err));
 
 export async function sendEmail({ to, subject, text, html }) {
-  if (!transporter) {
+  // Without SMTP config, initTransporter reaches out to ethereal.email with no
+  // timeout. Retrying that on every send turned a missing SMTP_HOST into a
+  // stalled caller, which is how the workforce sweep used to hang, so the
+  // attempt is made once and a failure is remembered.
+  if (!transporter && !transporterFailed) {
     await initTransporter();
+    transporterFailed = !transporter;
+  }
+
+  if (!transporter) {
+    return false;
   }
 
   try {

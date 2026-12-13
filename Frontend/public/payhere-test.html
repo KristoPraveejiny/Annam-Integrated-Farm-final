@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayHere diagnostic</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin:0; padding:24px; background:#0f172a; color:#e2e8f0; }
+  .card { max-width:520px; margin:0 auto; background:#1e293b; border-radius:14px; padding:22px; }
+  h1 { font-size:19px; margin:0 0 6px; }
+  p { color:#94a3b8; font-size:14px; }
+  button { width:100%; padding:16px; font-size:16px; font-weight:700; border:0; border-radius:10px; color:#fff; margin-top:14px; }
+  .a { background:#2563eb; } .b { background:#7c3aed; }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; font-size:12.5px; margin:14px 0 0; }
+  dt { color:#64748b; } dd { margin:0; word-break:break-all; }
+  code { background:#0f172a; padding:1px 6px; border-radius:4px; font-size:12.5px; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>PayHere diagnostic</h1>
+    <p>Both buttons send the <b>same</b> payload. Nothing is charged, and no order is
+       created in the app.</p>
+    <dl>
+      <dt>order</dt><dd>ORD-DIAG1789851549485</dd>
+      <dt>amount</dt><dd>Rs. 30.00</dd>
+    </dl>
+
+    <form method="POST" action="https://sandbox.payhere.lk/pay/checkout">
+      <input type="hidden" name="merchant_id" value="1237633">
+      <input type="hidden" name="return_url" value="https://glider-zen-antiquity.ngrok-free.dev/dashboard/customer/cart?payhere_order_id=ORD-DIAG1789851549485">
+      <input type="hidden" name="cancel_url" value="https://glider-zen-antiquity.ngrok-free.dev/dashboard/customer/cart?payhere_cancelled=1">
+      <input type="hidden" name="notify_url" value="https://glider-zen-antiquity.ngrok-free.dev/api/marketplace/payhere/notify">
+      <input type="hidden" name="order_id" value="ORD-DIAG1789851549485">
+      <input type="hidden" name="items" value="Papaw x1.000">
+      <input type="hidden" name="currency" value="LKR">
+      <input type="hidden" name="amount" value="30.00">
+      <input type="hidden" name="first_name" value="Punitha">
+      <input type="hidden" name="last_name" value="Test">
+      <input type="hidden" name="email" value="kpraveejiny@gmail.com">
+      <input type="hidden" name="phone" value="0769726046">
+      <input type="hidden" name="address" value="N/A">
+      <input type="hidden" name="city" value="N/A">
+      <input type="hidden" name="country" value="Sri Lanka">
+      <input type="hidden" name="hash" value="14FDB498B0444B3982F3888345B4BB55">
+      <button class="a" type="submit">A &mdash; send to PayHere</button>
+    </form>
+
+    <form method="POST" action="https://glider-zen-antiquity.ngrok-free.dev/__payhere_echo">
+      <input type="hidden" name="merchant_id" value="1237633">
+      <input type="hidden" name="return_url" value="https://glider-zen-antiquity.ngrok-free.dev/dashboard/customer/cart?payhere_order_id=ORD-DIAG1789851549485">
+      <input type="hidden" name="cancel_url" value="https://glider-zen-antiquity.ngrok-free.dev/dashboard/customer/cart?payhere_cancelled=1">
+      <input type="hidden" name="notify_url" value="https://glider-zen-antiquity.ngrok-free.dev/api/marketplace/payhere/notify">
+      <input type="hidden" name="order_id" value="ORD-DIAG1789851549485">
+      <input type="hidden" name="items" value="Papaw x1.000">
+      <input type="hidden" name="currency" value="LKR">
+      <input type="hidden" name="amount" value="30.00">
+      <input type="hidden" name="first_name" value="Punitha">
+      <input type="hidden" name="last_name" value="Test">
+      <input type="hidden" name="email" value="kpraveejiny@gmail.com">
+      <input type="hidden" name="phone" value="0769726046">
+      <input type="hidden" name="address" value="N/A">
+      <input type="hidden" name="city" value="N/A">
+      <input type="hidden" name="country" value="Sri Lanka">
+      <input type="hidden" name="hash" value="14FDB498B0444B3982F3888345B4BB55">
+      <button class="b" type="submit">B &mdash; send to this site (capture)</button>
+    </form>
+
+    <p style="margin-top:18px"><b>Press B.</b> It will land on a blank page or a
+       &ldquo;not found&rdquo; &mdash; that is expected and fine. The request is recorded
+       on the way through, which is all that is needed. Then tell me you pressed it.</p>
+    <p>Button A is the real check: PayHere's card form means accepted,
+       <code>Unauthorized payment request</code> means refused.</p>
+  </div>
+</body>
+</html>

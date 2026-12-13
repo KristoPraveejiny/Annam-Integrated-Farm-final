@@ -15,6 +15,10 @@ import { resolveMediaUrl } from '../utils/mediaUrl';
 const money = (value: string | number) =>
   `Rs. ${Number(value || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+// Quantities come back as DB decimals ("36.000"), so drop the trailing zeros.
+const quantity = (value: string | number) =>
+  Number(value || 0).toLocaleString('en-LK', { maximumFractionDigits: 3 });
+
 export default function MarketplacePage() {
   const { t } = useTranslation();
   const [products, setProducts] = useState<any[]>([]);
@@ -156,7 +160,7 @@ export default function MarketplacePage() {
                     <div className="mt-auto flex items-center justify-between gap-3 pt-5">
                       <div>
                         <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t("Available")}</p>
-                        <p className="text-sm font-bold text-slate-800">{product.available_quantity} {product.unit}</p>
+                        <p className="text-sm font-bold text-slate-800">{quantity(product.available_quantity)} {product.unit}</p>
                       </div>
                       <div className="flex items-center gap-2">
                         {/* The QR itself lives in the details panel; this just opens it. */}
@@ -216,7 +220,7 @@ export default function MarketplacePage() {
                 </div>
                 <div className="rounded-2xl bg-slate-50 px-3 py-2">
                   <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t("Available")}</dt>
-                  <dd className="mt-0.5 font-bold text-slate-800">{selectedProduct.available_quantity} {selectedProduct.unit}</dd>
+                  <dd className="mt-0.5 font-bold text-slate-800">{quantity(selectedProduct.available_quantity)} {selectedProduct.unit}</dd>
                 </div>
               </dl>
 

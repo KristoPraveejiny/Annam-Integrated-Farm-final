@@ -86,7 +86,7 @@ export const getMyAttendance = async (req, res) => {
               WHERE t.assigned_to_user_id = sa.worker_id
                 AND t.status NOT IN ('missed_shift', 'cancelled')
                 AND (t.shift_id = sa.shift_id OR (t.shift_id IS NULL AND sa.shift_id IS NULL))
-                AND DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.due_date, t.updated_at)) = DATE(sa.date)
+                AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.updated_at))) = DATE(sa.date)
             ), 0)
           )::numeric, 2) as total_hours,
           sa.shift_status,
@@ -96,7 +96,7 @@ export const getMyAttendance = async (req, res) => {
             WHERE t.assigned_to_user_id = sa.worker_id
               AND t.status NOT IN ('missed_shift', 'cancelled')
               AND (t.shift_id = sa.shift_id OR (t.shift_id IS NULL AND sa.shift_id IS NULL))
-              AND DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.due_date, t.updated_at)) = DATE(sa.date)
+              AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.updated_at))) = DATE(sa.date)
           ) as task_title,
           (
             SELECT json_agg(json_build_object(
@@ -121,7 +121,7 @@ export const getMyAttendance = async (req, res) => {
             WHERE t.assigned_to_user_id = sa.worker_id
               AND t.status NOT IN ('missed_shift', 'cancelled')
               AND (t.shift_id = sa.shift_id OR (t.shift_id IS NULL AND sa.shift_id IS NULL))
-              AND DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.due_date, t.updated_at)) = DATE(sa.date)
+              AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.updated_at))) = DATE(sa.date)
           ) as task_details,
           (
             SELECT string_agg(t.title, ', ')
@@ -129,7 +129,7 @@ export const getMyAttendance = async (req, res) => {
             WHERE t.assigned_to_user_id = sa.worker_id
               AND t.status = 'missed_shift'
               AND (t.shift_id = sa.shift_id OR (t.shift_id IS NULL AND sa.shift_id IS NULL))
-              AND DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.due_date, t.updated_at)) = DATE(sa.date)
+              AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.updated_at))) = DATE(sa.date)
           ) as missed_task_title,
           (
             SELECT json_agg(json_build_object(
@@ -154,14 +154,14 @@ export const getMyAttendance = async (req, res) => {
             WHERE t.assigned_to_user_id = sa.worker_id
               AND t.status = 'missed_shift'
               AND (t.shift_id = sa.shift_id OR (t.shift_id IS NULL AND sa.shift_id IS NULL))
-              AND DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.due_date, t.updated_at)) = DATE(sa.date)
+              AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.updated_at))) = DATE(sa.date)
           ) as missed_task_details,
           COALESCE(
             s.shift_name,
             (
               SELECT session::text FROM tasks t
               WHERE t.assigned_to_user_id = sa.worker_id
-                AND DATE(COALESCE(t.completed_at, t.end_time, t.updated_at)) = DATE(sa.date)
+                AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.end_time, t.updated_at))) = DATE(sa.date)
               LIMIT 1
             )
           ) as session,
@@ -211,7 +211,7 @@ export const getMyAttendance = async (req, res) => {
               WHERE t.assigned_to_user_id = sa.worker_id
                 AND t.status NOT IN ('missed_shift', 'cancelled')
                 AND (t.shift_id = sa.shift_id OR (t.shift_id IS NULL AND sa.shift_id IS NULL))
-                AND DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.due_date, t.updated_at)) = DATE(sa.date)
+                AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.updated_at))) = DATE(sa.date)
             ), 0)
           )::numeric, 2) as total_hours,
           sa.shift_status,
@@ -221,7 +221,7 @@ export const getMyAttendance = async (req, res) => {
             WHERE t.assigned_to_user_id = sa.worker_id
               AND t.status NOT IN ('missed_shift', 'cancelled')
               AND (t.shift_id = sa.shift_id OR (t.shift_id IS NULL AND sa.shift_id IS NULL))
-              AND DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.due_date, t.updated_at)) = DATE(sa.date)
+              AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.updated_at))) = DATE(sa.date)
           ) as task_title,
           (
             SELECT json_agg(json_build_object(
@@ -246,7 +246,7 @@ export const getMyAttendance = async (req, res) => {
             WHERE t.assigned_to_user_id = sa.worker_id
               AND t.status NOT IN ('missed_shift', 'cancelled')
               AND (t.shift_id = sa.shift_id OR (t.shift_id IS NULL AND sa.shift_id IS NULL))
-              AND DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.due_date, t.updated_at)) = DATE(sa.date)
+              AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.updated_at))) = DATE(sa.date)
           ) as task_details,
           (
             SELECT string_agg(t.title, ', ')
@@ -254,7 +254,7 @@ export const getMyAttendance = async (req, res) => {
             WHERE t.assigned_to_user_id = sa.worker_id
               AND t.status = 'missed_shift'
               AND (t.shift_id = sa.shift_id OR (t.shift_id IS NULL AND sa.shift_id IS NULL))
-              AND DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.due_date, t.updated_at)) = DATE(sa.date)
+              AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.updated_at))) = DATE(sa.date)
           ) as missed_task_title,
           (
             SELECT json_agg(json_build_object(
@@ -279,14 +279,14 @@ export const getMyAttendance = async (req, res) => {
             WHERE t.assigned_to_user_id = sa.worker_id
               AND t.status = 'missed_shift'
               AND (t.shift_id = sa.shift_id OR (t.shift_id IS NULL AND sa.shift_id IS NULL))
-              AND DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.due_date, t.updated_at)) = DATE(sa.date)
+              AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.updated_at))) = DATE(sa.date)
           ) as missed_task_details,
           COALESCE(
             s.shift_name,
             (
               SELECT session::text FROM tasks t
               WHERE t.assigned_to_user_id = sa.worker_id
-                AND DATE(COALESCE(t.completed_at, t.end_time, t.updated_at)) = DATE(sa.date)
+                AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.end_time, t.updated_at))) = DATE(sa.date)
               LIMIT 1
             )
           ) as session,
@@ -410,7 +410,7 @@ export const getManagerAttendance = async (req, res) => {
               WHERE t.assigned_to_user_id = sa.worker_id
                 AND t.status NOT IN ('missed_shift', 'cancelled')
                 AND (t.shift_id = sa.shift_id OR (t.shift_id IS NULL AND sa.shift_id IS NULL))
-                AND DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.due_date, t.updated_at)) = DATE(sa.date)
+                AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.updated_at))) = DATE(sa.date)
             ), 0)
           )::numeric, 2) as total_hours,
           sa.shift_status,
@@ -420,7 +420,7 @@ export const getManagerAttendance = async (req, res) => {
             WHERE t.assigned_to_user_id = sa.worker_id
               AND t.status NOT IN ('missed_shift', 'cancelled')
               AND (t.shift_id = sa.shift_id OR (t.shift_id IS NULL AND sa.shift_id IS NULL))
-              AND DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.due_date, t.updated_at)) = DATE(sa.date)
+              AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.updated_at))) = DATE(sa.date)
           ) as task_title,
           (
             SELECT json_agg(json_build_object(
@@ -445,7 +445,7 @@ export const getManagerAttendance = async (req, res) => {
             WHERE t.assigned_to_user_id = sa.worker_id
               AND t.status NOT IN ('missed_shift', 'cancelled')
               AND (t.shift_id = sa.shift_id OR (t.shift_id IS NULL AND sa.shift_id IS NULL))
-              AND DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.due_date, t.updated_at)) = DATE(sa.date)
+              AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.updated_at))) = DATE(sa.date)
           ) as task_details,
           (
             SELECT string_agg(t.title, ', ')
@@ -453,7 +453,7 @@ export const getManagerAttendance = async (req, res) => {
             WHERE t.assigned_to_user_id = sa.worker_id
               AND t.status = 'missed_shift'
               AND (t.shift_id = sa.shift_id OR (t.shift_id IS NULL AND sa.shift_id IS NULL))
-              AND DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.due_date, t.updated_at)) = DATE(sa.date)
+              AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.updated_at))) = DATE(sa.date)
           ) as missed_task_title,
           (
             SELECT json_agg(json_build_object(
@@ -478,7 +478,7 @@ export const getManagerAttendance = async (req, res) => {
             WHERE t.assigned_to_user_id = sa.worker_id
               AND t.status = 'missed_shift'
               AND (t.shift_id = sa.shift_id OR (t.shift_id IS NULL AND sa.shift_id IS NULL))
-              AND DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.due_date, t.updated_at)) = DATE(sa.date)
+              AND COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.shift_end_time, t.end_time, t.updated_at))) = DATE(sa.date)
           ) as missed_task_details,
           sa.full_shift_wage,
           sa.approved_completion_percentage,

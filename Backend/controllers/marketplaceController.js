@@ -1,3 +1,4 @@
+import fs from 'fs';
 import { pool } from '../db.js';
 import { 
   sendProductApprovedEmail, 
@@ -17,8 +18,80 @@ import {
   isSandbox,
   getCurrency,
   getMinimumAmount,
+  isApprovedDomain,
+  getApprovedDomains,
 } from '../services/payhereService.js';
 
+const DEFAULT_APP_URL = 'http://localhost:5173';
+
+/**
+ * In-app notification for the order's customer (shows in the header bell).
+ * `{order}` in the message is replaced with the order number. Never throws, so a
+ * notification failure cannot break the order flow.
+ */
+const notifyCustomer = async (orderId, title, message, priority = 'Normal') => {
+  try {
+    await pool.query(
+      `INSERT INTO notifications (user_id, farm_id, type, title, message, priority, channel)
+       SELECT customer_user_id, farm_id, 'marketplace', $2, REPLACE($3, '{order}', order_number), $4, 'in-app'
+         FROM orders WHERE id = $1`,
+      [orderId, title, message, priority]
+    );
+  } catch (err) {
+    console.error('Failed to create customer notification:', err);
+  }
+};
+
+/**
+ * Where PayHere sends the customer back to, and the only page that confirms an order.
+ *
+ * This must match the route CartPage is mounted on in App.tsx. It previously pointed at
+ * /marketplace/cart, which no route serves: a customer who paid landed on a blank page,
+ * and because the ?payhere_order_id= handler lives in CartPage it never ran, leaving the
+ * payment pending even though the money had gone through. Only the IPN could settle such
+ * an order, so whenever that did not arrive the order was stranded for good.
+ */
+const CART_ROUTE = '/dashboard/customer/cart';
+
+/** The origin the customer actually has open, or null when the browser sent neither header. */
+const requestOrigin = (req) => {
+  const candidate = req.headers.origin || req.headers.referer;
+  if (!candidate) return null;
+  try {
+    return new URL(candidate);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Where to send the customer back to after PayHere.
+ *
+ * A customer may open the app on localhost, on a LAN IP from their phone, or through a
+ * tunnel host, and the return trip should land on the device they actually paid from.
+ *
+ * The allow-list here is not what PayHere enforces - the gateway ignores return_url and
+ * cancel_url when deciding whether a checkout may start, and judges the Referer instead
+ * (see isApprovedDomain). It guards something else: this value is derived from a header
+ * the customer's browser supplies, and it becomes the address the gateway later sends
+ * them to, so an unchecked one is an open redirect. Only origins the operator has named
+ * - APP_PUBLIC_URL, or one listed in APP_ALLOWED_ORIGINS - are honoured; anything else
+ * falls back to the configured URL.
+ */
+const resolveAppBaseUrl = (req) => {
+  const fallback = process.env.APP_PUBLIC_URL || DEFAULT_APP_URL;
+
+  const parsed = requestOrigin(req);
+  if (!parsed) return fallback;
+
+  const allowed = [process.env.APP_PUBLIC_URL, ...String(process.env.APP_ALLOWED_ORIGINS || '').split(',')]
+    .map((value) => String(value || '').trim().replace(/\/$/, ''))
+    .filter(Boolean);
+
+  if (allowed.includes(parsed.origin)) return parsed.origin;
+
+  return fallback;
+};
 
 // ==========================================
 // FARMER FUNCTIONS
@@ -263,7 +336,9 @@ export const addToCart = async (req, res) => {
     if (productRes.rows.length === 0) return res.status(404).json({ error: 'Product not found or unavailable.' });
     
     const product = productRes.rows[0];
-    if (quantity > product.available_quantity) {
+    // available_quantity arrives as a string from pg; compare as numbers.
+    const availableQuantity = Number(product.available_quantity);
+    if (Number(quantity) > availableQuantity) {
       return res.status(400).json({ error: 'Requested quantity exceeds available stock.' });
     }
 
@@ -279,7 +354,7 @@ export const addToCart = async (req, res) => {
     const itemRes = await pool.query('SELECT id, quantity FROM cart_items WHERE cart_id = $1 AND product_id = $2', [cart_id, product_id]);
     if (itemRes.rows.length > 0) {
       const newQty = Number(itemRes.rows[0].quantity) + Number(quantity);
-      if (newQty > product.available_quantity) return res.status(400).json({ error: 'Total cart quantity exceeds stock.' });
+      if (newQty > availableQuantity) return res.status(400).json({ error: 'Total cart quantity exceeds stock.' });
       
       await pool.query('UPDATE cart_items SET quantity = $1 WHERE id = $2', [newQty, itemRes.rows[0].id]);
     } else {
@@ -385,6 +460,7 @@ async function markOrderPaid(orderId, { amount, currency, method, raw }) {
 }
 
 async function sendOrderPaidEmails(orderId) {
+  await notifyCustomer(orderId, 'Order confirmed', 'Order #{order} is confirmed and your advance payment was received.');
   try {
     const orderRes = await pool.query(
       `SELECT o.order_number, o.total_amount, u.email, u.full_name,
@@ -416,7 +492,7 @@ async function sendOrderPaidEmails(orderId) {
   }
 }
 
-async function notifyStockReductions(stockReductionEvents) {
+export async function notifyStockReductions(stockReductionEvents) {
   if (!stockReductionEvents.length) return;
   const customerEmailsRes = await pool.query(
     `SELECT email FROM app_users WHERE role = 'customer' AND email IS NOT NULL AND email <> ''`
@@ -439,6 +515,24 @@ export const createPayhereCheckout = async (req, res) => {
   if (!isPayhereConfigured()) {
     return res.status(503).json({
       error: 'Online payment is not configured. PAYHERE_MERCHANT_ID and PAYHERE_MERCHANT_SECRET are required.',
+    });
+  }
+
+  // PayHere will refuse a checkout posted from a domain the merchant account has not
+  // approved. That refusal happens on PayHere's own page, after the redirect - by which
+  // point the transaction below has already reserved stock, emptied the cart and left a
+  // pending order that nothing will ever settle. Checking first keeps a checkout that
+  // cannot possibly succeed from costing inventory.
+  const customerOrigin = requestOrigin(req);
+  if (customerOrigin && !isApprovedDomain(customerOrigin.hostname)) {
+    console.warn(
+      `PayHere checkout refused locally: ${customerOrigin.origin} is not in PAYHERE_APPROVED_DOMAINS `
+      + `(${getApprovedDomains().join(', ')}). Approve it at PayHere > Settings > Domains & Credentials.`
+    );
+    return res.status(400).json({
+      error:
+        `Online payment cannot start from ${customerOrigin.host}, because the payment gateway only accepts `
+        + 'approved addresses. Please open the site on an approved address and try again.',
     });
   }
 
@@ -474,8 +568,10 @@ export const createPayhereCheckout = async (req, res) => {
     let subtotal = 0;
     for (const item of items) {
       const prodRes = await client.query('SELECT available_quantity FROM products WHERE id = $1 FOR UPDATE', [item.product_id]);
-      const available = prodRes.rows[0].available_quantity;
-      if (item.quantity > available) throw new Error(`Not enough stock for ${item.product_name}`);
+      // pg returns numeric columns as strings, so both sides must be coerced before
+      // comparing - "6.000" > "33.000" is true as a string comparison.
+      const available = Number(prodRes.rows[0].available_quantity);
+      if (Number(item.quantity) > available) throw new Error(`Not enough stock for ${item.product_name}`);
       subtotal += Number(item.quantity) * Number(item.price);
     }
 
@@ -544,7 +640,9 @@ export const createPayhereCheckout = async (req, res) => {
     // Stock alerts are informational and must not delay the redirect.
     notifyStockReductions(stockReductionEvents).catch((err) => console.error('Stock alert failed:', err));
 
-    const baseUrl = process.env.APP_PUBLIC_URL || 'http://localhost:5173';
+    const baseUrl = resolveAppBaseUrl(req);
+    // The IPN is server-to-server, so it must stay a publicly reachable URL and must
+    // never follow the customer's origin.
     const notifyUrl = process.env.PAYHERE_NOTIFY_URL
       || `${process.env.API_PUBLIC_URL || 'http://localhost:5000'}/api/marketplace/payhere/notify`;
 
@@ -559,10 +657,40 @@ export const createPayhereCheckout = async (req, res) => {
         email: customer.email || '',
         phone: customer.phone || '',
       },
-      returnUrl: `${baseUrl}/marketplace/cart?payhere_order_id=${encodeURIComponent(orderNumber)}`,
-      cancelUrl: `${baseUrl}/marketplace/cart?payhere_cancelled=1&payhere_order_id=${encodeURIComponent(orderNumber)}`,
+      returnUrl: `${baseUrl}${CART_ROUTE}?payhere_order_id=${encodeURIComponent(orderNumber)}`,
+      cancelUrl: `${baseUrl}${CART_ROUTE}?payhere_cancelled=1&payhere_order_id=${encodeURIComponent(orderNumber)}`,
       notifyUrl,
+      // The hash has to be signed with the secret of the domain the customer is on,
+      // which is the domain PayHere will validate it against.
+      domain: customerOrigin?.hostname,
     });
+
+    // Set PAYHERE_DEBUG_CHECKOUT=1 to record exactly what was handed to the gateway.
+    // "Unauthorized payment request" is rendered on PayHere's page with no detail and
+    // nothing sent back to us, so a refused payment otherwise leaves no trace at all -
+    // this is the only way to replay a real failing checkout field by field afterwards.
+    if (process.env.PAYHERE_DEBUG_CHECKOUT === '1') {
+      const lines = [
+        `--- PayHere checkout built ${new Date().toISOString()} ---`,
+        `  order        : ${orderNumber}`,
+        `  req.origin   : ${req.headers.origin || '(none)'}`,
+        `  req.referer  : ${req.headers.referer || '(none)'}`,
+        `  user-agent   : ${req.headers['user-agent'] || '(none)'}`,
+        `  action       : ${checkout.action}`,
+        ...Object.entries(checkout.fields).map(
+          ([key, value]) => `  ${key.padEnd(12)} : ${value === '' ? '"" (EMPTY)' : value}`
+        ),
+        '',
+      ];
+      console.log(lines.join('\n'));
+      // Also to a file: the console lives in whoever's terminal started the server,
+      // which is no help when the failure has to be read back later or by someone else.
+      fs.appendFile(
+        new URL('../payhere-debug.log', import.meta.url),
+        lines.join('\n') + '\n',
+        (err) => err && console.error('debug log write failed:', err.message)
+      );
+    }
 
     res.json({ ...checkout, orderNumber, advanceAmount, subtotal, sandbox: isSandbox() });
   } catch (error) {
@@ -612,6 +740,7 @@ async function releaseUnpaidOrder(orderId) {
     await client.query(`UPDATE payments SET status = 'failed' WHERE order_id = $1 AND status <> 'paid'`, [orderId]);
 
     await client.query('COMMIT');
+    await notifyCustomer(orderId, 'Payment not completed', 'Order #{order} was cancelled because the payment was not completed.');
     return true;
   } catch (err) {
     await client.query('ROLLBACK');
@@ -921,10 +1050,12 @@ export const markOrderReceived = async (req, res) => {
       [id]
     );
 
+    await notifyCustomer(id, 'Order completed', 'Order #{order} has been delivered and completed. Thank you!');
+
     try {
       const customerRes = await pool.query(
-        `SELECT email 
-         FROM app_users 
+        `SELECT email
+         FROM app_users
          WHERE id = (SELECT customer_user_id FROM orders WHERE id = $1)`,
         [id]
       );
@@ -986,6 +1117,8 @@ export const cancelOrderByManager = async (req, res) => {
        RETURNING *`,
       [id]
     );
+
+    await notifyCustomer(id, 'Order cancelled', 'Order #{order} was cancelled by the farm.', 'High');
 
     try {
       const customerRes = await pool.query(

@@ -1,5 +1,11 @@
 import { pool } from '../db.js';
 
+// A shift's times are wall-clock time on the farm. Written bare they are cast
+// using whatever timezone the database session runs in, which on a UTC server
+// puts an evening feeding's deadline 5.5 hours late and delays the missed-shift
+// sweep with it. Same constant and same reason as in taskController.js.
+const FARM_TIME_ZONE = 'Asia/Colombo';
+
 async function ensureFeedSchedulesTable() {
   await pool.query('CREATE EXTENSION IF NOT EXISTS pgcrypto');
   await pool.query(`
@@ -312,8 +318,8 @@ export async function createFeedTask(scheduleId, details) {
            created_by_user_id, priority, due_date, status, shift_id, session,
            shift_start_time, shift_end_time)
         VALUES ($1, $2, $3, NULL, $4, $5, $6, 'medium', $7, 'Pending', $8, $9,
-                CASE WHEN $10::time IS NOT NULL THEN ($7::date + $10::time) ELSE NULL END,
-                CASE WHEN $11::time IS NOT NULL THEN ($7::date + $11::time) ELSE NULL END)
+                CASE WHEN $10::time IS NOT NULL THEN (($7::date + $10::time) AT TIME ZONE '${FARM_TIME_ZONE}') ELSE NULL END,
+                CASE WHEN $11::time IS NOT NULL THEN (($7::date + $11::time) AT TIME ZONE '${FARM_TIME_ZONE}') ELSE NULL END)
         RETURNING id
       `,
       [
@@ -416,6 +422,40 @@ export async function getMyFeedTasks(req, res) {
   }
 }
 
+/**
+ * A feeding is planned, so it cannot be dated before today - nobody can go and
+ * feed an animal yesterday, and a backdated row lands in the worker's list
+ * already overdue. The form blocks it too, but the form is a convenience and
+ * this is the guarantee. `earliest` lets an existing schedule keep a date that
+ * has since passed, so its notes or worker can still be corrected.
+ *
+ * Returns the date to store, or null when it has answered the request itself.
+ */
+async function validateScheduledDate(res, scheduledDate, earliest = null) {
+  if (!scheduledDate) return undefined;
+
+  const date = String(scheduledDate).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(new Date(date).getTime())) {
+    res.status(400).json({ error: 'Invalid feeding date' });
+    return null;
+  }
+
+  // Not CURRENT_DATE: on a UTC database that is still yesterday for the first
+  // 5.5 hours of every Sri Lankan day, so a manager working late at night would
+  // be allowed to pick a date the form had already greyed out.
+  const todayRes = await pool.query(
+    `SELECT (NOW() AT TIME ZONE '${FARM_TIME_ZONE}')::date::text AS today`
+  );
+  const floor = earliest && earliest < todayRes.rows[0].today ? earliest : todayRes.rows[0].today;
+
+  if (date < floor) {
+    res.status(400).json({ error: 'Feeding date cannot be earlier than today.' });
+    return null;
+  }
+
+  return date;
+}
+
 export async function createFeedSchedule(req, res) {
   try {
     const farmId = await resolveFeedFarmId(req.user.userId);
@@ -430,6 +470,9 @@ export async function createFeedSchedule(req, res) {
     if (!livestockId || !feedAmount || !waterRequirement) {
       return res.status(400).json({ error: 'Missing required schedule fields' });
     }
+
+    const plannedDate = await validateScheduledDate(res, scheduledDate);
+    if (plannedDate === null) return;
 
     // The animal has to belong to this farm - otherwise a manager could attach a
     // schedule to another farm's livestock by posting its id.
@@ -469,7 +512,7 @@ export async function createFeedSchedule(req, res) {
       [
         farmId, livestockId, feedType, String(feedAmount), String(waterRequirement),
         feed.value, feed.unit || null, water.value, water.unit || null,
-        scheduledDate || null, shift.label, shift.id,
+        plannedDate || null, shift.label, shift.id,
         assignedWorkerId || null, notes || null, req.user.userId,
       ],
     );
@@ -482,7 +525,7 @@ export async function createFeedSchedule(req, res) {
       feedType,
       feedAmount,
       shift,
-      scheduledDate,
+      scheduledDate: plannedDate,
       assignedWorkerId,
       notes,
       createdBy: req.user.userId,
@@ -518,6 +561,15 @@ export async function updateFeedSchedule(req, res) {
     if (String(existing.rows[0].status).toLowerCase() === 'completed') {
       return res.status(409).json({ error: 'A completed feeding cannot be edited' });
     }
+
+    // The date it already carries is its own floor, so a feeding planned for a
+    // day that has since passed can still have its worker or notes corrected -
+    // it just cannot be pushed further back.
+    const currentDate = existing.rows[0].scheduled_date
+      ? new Date(existing.rows[0].scheduled_date).toISOString().slice(0, 10)
+      : null;
+    const plannedDate = await validateScheduledDate(res, scheduledDate, currentDate);
+    if (plannedDate === null) return;
 
     if (livestockId) {
       const animal = await pool.query(
@@ -571,7 +623,7 @@ export async function updateFeedSchedule(req, res) {
         waterRequirement === undefined ? null : String(waterRequirement),
         feed ? feed.value : null, feed ? (feed.unit || null) : null,
         water ? water.value : null, water ? (water.unit || null) : null,
-        scheduledDate || null, shift ? shift.label : null, shift ? shift.id : null,
+        plannedDate || null, shift ? shift.label : null, shift ? shift.id : null,
         assignedWorkerId || null, notes ?? null, normalizeStatus(status), id, farmId,
       ],
     );
@@ -588,8 +640,8 @@ export async function updateFeedSchedule(req, res) {
             shift_id = COALESCE($3, shift_id),
             session = COALESCE($4, session),
             due_date = COALESCE($5::date, due_date),
-            shift_start_time = CASE WHEN $6::time IS NOT NULL THEN (COALESCE($5::date, due_date) + $6::time) ELSE shift_start_time END,
-            shift_end_time = CASE WHEN $7::time IS NOT NULL THEN (COALESCE($5::date, due_date) + $7::time) ELSE shift_end_time END,
+            shift_start_time = CASE WHEN $6::time IS NOT NULL THEN ((COALESCE($5::date, due_date) + $6::time) AT TIME ZONE '${FARM_TIME_ZONE}') ELSE shift_start_time END,
+            shift_end_time = CASE WHEN $7::time IS NOT NULL THEN ((COALESCE($5::date, due_date) + $7::time) AT TIME ZONE '${FARM_TIME_ZONE}') ELSE shift_end_time END,
             updated_at = NOW()
           WHERE id = $1 AND farm_id = $8
         `,
@@ -598,7 +650,7 @@ export async function updateFeedSchedule(req, res) {
           assignedWorkerId || null,
           shift ? shift.id : null,
           shift ? String(shift.shift_name || '').trim().toLowerCase() : null,
-          scheduledDate || null,
+          plannedDate || null,
           shift ? shift.start_time : null,
           shift ? shift.end_time : null,
           farmId,

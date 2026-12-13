@@ -1,6 +1,7 @@
 import { pool } from '../db.js';
 import { getDefaultFarmId } from './livestockController.js';
 import { calculateHarvestForCrop } from '../services/harvestService.js';
+import { MARKETPLACE_EARNED_LINES } from './revenueController.js';
 
 // pg returns numeric columns as strings, which silently breaks recharts.
 function num(value) {
@@ -107,18 +108,15 @@ export const getHarvestAnalytics = async (req, res) => {
 
       // orders.farm_id is not populated by the checkout flow, so the farm is
       // resolved through the product that was sold.
+      // Same rule as the Revenue page: full total once completed, only the
+      // advance for open or cancelled orders.
       pool.query(`
         SELECT
-          to_char(date_trunc('month', o.placed_at), 'YYYY-MM') AS month,
-          COALESCE(SUM(oi.line_total), 0)::float8 AS revenue,
-          COUNT(DISTINCT o.id)::int AS orders
-        FROM order_items oi
-        JOIN orders o ON o.id = oi.order_id
-        LEFT JOIN products p ON p.id = oi.product_id
-        WHERE ($1::uuid IS NULL OR COALESCE(o.farm_id, p.farm_id) = $1::uuid)
-          AND LOWER(COALESCE(o.payment_status::text, '')) = 'paid'
-          AND ($2::date IS NULL OR o.placed_at >= $2::date)
-          AND ($3::date IS NULL OR o.placed_at < ($3::date + INTERVAL '1 day'))
+          to_char(date_trunc('month', l.placed_at), 'YYYY-MM') AS month,
+          COALESCE(SUM(l.earned), 0)::float8 AS revenue,
+          COUNT(DISTINCT l.order_id)::int AS orders
+        FROM (${MARKETPLACE_EARNED_LINES}) l
+        WHERE l.earned > 0
         GROUP BY 1
         ORDER BY 1
       `, range),
@@ -177,6 +175,160 @@ export const getHarvestAnalytics = async (req, res) => {
   } catch (error) {
     console.error('Error building harvest analytics:', error);
     res.status(500).json({ error: 'Failed to build harvest analytics.' });
+  }
+};
+
+// The livestock counterpart to getHarvestAnalytics. Revenue comes from
+// livestock_production.total_value and costs from livestock_expenses.
+//
+// One asymmetry with crops is deliberate: a crop's expenses sit on the harvest
+// batch, so per-crop profit is exact, but livestock costs attach to a *group*
+// and a group makes several products (the dairy herd yields both milk and
+// manure). Splitting a feed bill across those would be invention, so per
+// product this reports revenue only, and profit is reported for livestock as a
+// whole, where it is real.
+export const getLivestockAnalytics = async (req, res) => {
+  try {
+    const userId = req.user.userId;
+    const isAdmin = String(req.user.role || '').toLowerCase() === 'super_admin';
+    const farmId = isAdmin ? null : await getDefaultFarmId(userId);
+    const { from, to } = req.query;
+    const range = [farmId, from || null, to || null];
+
+    const productionWhere = `
+      WHERE ($1::uuid IS NULL OR lp.farm_id = $1::uuid)
+        AND ($2::date IS NULL OR lp.production_date >= $2::date)
+        AND ($3::date IS NULL OR lp.production_date <= $3::date)
+    `;
+    const expenseWhere = `
+      WHERE ($1::uuid IS NULL OR e.farm_id = $1::uuid)
+        AND ($2::date IS NULL OR e.expense_date >= $2::date)
+        AND ($3::date IS NULL OR e.expense_date <= $3::date)
+    `;
+
+    const [totalsRes, expenseTotalRes, revenueMonthRes, expenseMonthRes, byProductRes, byCategoryRes] =
+      await Promise.all([
+        pool.query(`
+          SELECT
+            COUNT(*)::int AS entries,
+            COUNT(DISTINCT lp.product_type)::int AS products,
+            COALESCE(SUM(lp.total_value), 0)::float8 AS gross_revenue,
+            MIN(lp.production_date)::text AS first_record,
+            MAX(lp.production_date)::text AS last_record
+          FROM livestock_production lp ${productionWhere}
+        `, range),
+
+        pool.query(`
+          SELECT COALESCE(SUM(e.amount), 0)::float8 AS expenses
+          FROM livestock_expenses e ${expenseWhere}
+        `, range),
+
+        pool.query(`
+          SELECT
+            to_char(date_trunc('month', lp.production_date), 'YYYY-MM') AS month,
+            COALESCE(SUM(lp.total_value), 0)::float8 AS gross_revenue,
+            COUNT(*)::int AS entries
+          FROM livestock_production lp ${productionWhere}
+          GROUP BY 1 ORDER BY 1
+        `, range),
+
+        pool.query(`
+          SELECT
+            to_char(date_trunc('month', e.expense_date), 'YYYY-MM') AS month,
+            COALESCE(SUM(e.amount), 0)::float8 AS expenses
+          FROM livestock_expenses e ${expenseWhere}
+          GROUP BY 1 ORDER BY 1
+        `, range),
+
+        pool.query(`
+          SELECT
+            lp.product_type,
+            MIN(lp.species) AS species,
+            COUNT(*)::int AS entries,
+            COALESCE(SUM(lp.quantity), 0)::float8 AS quantity,
+            MIN(lp.unit) AS unit,
+            COALESCE(SUM(lp.total_value), 0)::float8 AS gross_revenue,
+            COALESCE(
+              SUM(lp.total_value) / NULLIF(SUM(lp.quantity), 0), 0
+            )::float8 AS avg_price
+          FROM livestock_production lp ${productionWhere}
+          GROUP BY lp.product_type
+          ORDER BY 6 DESC
+        `, range),
+
+        pool.query(`
+          SELECT e.category, COALESCE(SUM(e.amount), 0)::float8 AS amount
+          FROM livestock_expenses e ${expenseWhere}
+          GROUP BY e.category ORDER BY 2 DESC
+        `, range),
+      ]);
+
+    const totals = totalsRes.rows[0] || {};
+    const gross_revenue = num(totals.gross_revenue);
+    const expenses = num(expenseTotalRes.rows[0]?.expenses);
+    const revenue = gross_revenue - expenses;
+    const byProduct = byProductRes.rows;
+
+    // Revenue and costs are recorded on their own dates, so a month may appear
+    // in one series and not the other; the chart needs every month either way.
+    const expenseByMonth = new Map(expenseMonthRes.rows.map((row) => [row.month, num(row.expenses)]));
+    const months = new Set([
+      ...revenueMonthRes.rows.map((row) => row.month),
+      ...expenseMonthRes.rows.map((row) => row.month),
+    ]);
+    const revenueByMonth = new Map(revenueMonthRes.rows.map((row) => [row.month, row]));
+
+    const revenue_over_time = [...months].sort().map((month) => {
+      const monthGross = num(revenueByMonth.get(month)?.gross_revenue);
+      const monthExpenses = expenseByMonth.get(month) || 0;
+      return {
+        month,
+        gross_revenue: monthGross,
+        expenses: monthExpenses,
+        revenue: monthGross - monthExpenses,
+        entries: num(revenueByMonth.get(month)?.entries),
+      };
+    });
+
+    // Quantities only make sense grouped by unit (litre vs egg vs kg).
+    const quantitiesByUnit = {};
+    for (const row of byProduct) {
+      const unit = row.unit || 'unit';
+      quantitiesByUnit[unit] = (quantitiesByUnit[unit] || 0) + num(row.quantity);
+    }
+
+    res.json({
+      totals: {
+        entries: num(totals.entries),
+        products: num(totals.products),
+        gross_revenue,
+        expenses,
+        revenue,
+        margin: gross_revenue ? (revenue / gross_revenue) * 100 : 0,
+        first_record: totals.first_record || null,
+        last_record: totals.last_record || null,
+        top_product: byProduct[0]?.product_type || null,
+        currency: 'LKR',
+      },
+      revenue_over_time,
+      by_product: byProduct.map((row) => ({
+        product_type: row.product_type,
+        species: row.species,
+        entries: num(row.entries),
+        quantity: num(row.quantity),
+        unit: row.unit || 'unit',
+        gross_revenue: num(row.gross_revenue),
+        avg_price: num(row.avg_price),
+      })),
+      expenses_by_category: byCategoryRes.rows.map((row) => ({
+        category: row.category,
+        amount: num(row.amount),
+      })),
+      quantities_by_unit: quantitiesByUnit,
+    });
+  } catch (error) {
+    console.error('Error building livestock analytics:', error);
+    res.status(500).json({ error: 'Failed to build livestock analytics.' });
   }
 };
 

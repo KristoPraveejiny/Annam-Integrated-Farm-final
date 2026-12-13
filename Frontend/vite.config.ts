@@ -13,14 +13,25 @@ const DEV_PORT = 5173;
  * settled on, which is not always DEV_PORT.
  */
 function lanHost(): string | null {
+  const candidates: string[] = [];
+
   for (const addresses of Object.values(os.networkInterfaces())) {
     for (const address of addresses || []) {
-      if (address.family === 'IPv4' && !address.internal) {
-        return address.address;
-      }
+      if (address.family !== 'IPv4' || address.internal) continue;
+
+      // 169.254.x.x is a link-local address Windows assigns to adapters with no
+      // DHCP lease - Bluetooth and idle virtual adapters usually have one. It is
+      // non-internal, so taking the first match would hand a phone an address it
+      // can never reach. Only routable private ranges are worth offering.
+      if (address.address.startsWith('169.254.')) continue;
+
+      candidates.push(address.address);
     }
   }
-  return null;
+
+  // A real DHCP-assigned LAN address first; anything else only as a last resort.
+  const privateRange = /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/;
+  return candidates.find((address) => privateRange.test(address)) || candidates[0] || null;
 }
 
 /**
@@ -58,6 +69,11 @@ export default defineConfig({
     // Listen on the LAN too, so a phone scanning a QR code can reach the site.
     host: true,
     port: DEV_PORT,
+    // Vite blocks requests whose Host header it does not recognise, which would
+    // otherwise reject every request arriving through the ngrok tunnel. The tunnel
+    // is how a phone reaches the site on a domain PayHere will accept - a LAN IP
+    // is rejected by the gateway as an unauthorized payment request.
+    allowedHosts: ['.ngrok-free.dev', '.ngrok-free.app', '.ngrok.io'],
     proxy: {
       // Proxy /django-api/* → Django on port 8000
       '/django-api': {

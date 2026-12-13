@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card } from '../../../components/ui/Card';
 import { getAdminTasks } from '../../../api/admin';
+import { taskStatusClass, taskStatusLabel } from '../../../utils/taskStatus';
 
 interface Task {
   id: string;
@@ -20,18 +21,6 @@ interface Task {
   livestock_species?: string | null;
   livestock_group_code?: string | null;
 }
-
-const normalizeStatus = (status?: string | null) =>
-  String(status || '').trim().toLowerCase().replace(/_/g, ' ');
-
-const statusClass = (status?: string | null) => {
-  const value = normalizeStatus(status);
-  if (['approved', 'done', 'completed'].includes(value)) return 'bg-emerald-500/15 text-emerald-300';
-  if (value === 'in progress') return 'bg-sky-500/15 text-sky-300';
-  if (value.startsWith('waiting')) return 'bg-violet-500/15 text-violet-300';
-  if (['missed shift', 'rejected'].includes(value)) return 'bg-rose-500/15 text-rose-300';
-  return 'bg-white/10 text-slate-300';
-};
 
 // Every farm carries the same auto-generated "My Default Farm" name, so the field the
 // task actually belongs to is what identifies it. Crop tasks resolve through their crop
@@ -117,8 +106,8 @@ export default function TaskAttendanceMonitoringPage() {
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="flex items-center space-x-2">
-                        <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full capitalize ${statusClass(task.status)}`}>
-                          {normalizeStatus(task.status) || 'unknown'}
+                        <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full capitalize border ${taskStatusClass(task.status)}`}>
+                          {taskStatusLabel(task.status) || 'unknown'}
                         </span>
                         <span className="text-xs text-slate-300">{Number(task.progress_percent || 0)}%</span>
                       </div>

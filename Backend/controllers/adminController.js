@@ -111,28 +111,13 @@ export const getDashboardOverview = async (req, res) => {
       pending: parseInt(tasksRes.rows[0].pending || 0, 10)
     };
 
-    // 6. AI Statistics
-    const aiRes = await pool.query(`
-      SELECT advisory_kind as type, COUNT(*) as count
-      FROM ai_advisories
-      GROUP BY advisory_kind
-    `);
-    const ai = { total: 0, disease: 0, advisory: 0 };
-    aiRes.rows.forEach(row => {
-      const c = parseInt(row.count, 10);
-      ai.total += c;
-      if (row.type === 'disease') ai.disease += c;
-      else ai.advisory += c;
-    });
-
     res.json({
       users,
       farms,
       fields,
       crops,
       livestock,
-      tasks,
-      ai
+      tasks
     });
   } catch (error) {
     console.error('Error fetching dashboard overview:', error);
@@ -258,21 +243,6 @@ export const getAdminLivestock = async (req, res) => {
   } catch (error) {
     console.error('Error fetching admin livestock:', error);
     res.status(500).json({ error: 'Failed to fetch livestock.' });
-  }
-};
-
-export const getAdminAIAdvisories = async (req, res) => {
-  try {
-    const result = await pool.query(`
-      SELECT a.*, f.name as farm_name 
-      FROM ai_advisories a 
-      LEFT JOIN farms f ON a.farm_id = f.id 
-      ORDER BY a.created_at DESC
-    `);
-    res.json(result.rows);
-  } catch (error) {
-    console.error('Error fetching admin AI advisories:', error);
-    res.status(500).json({ error: 'Failed to fetch AI advisories.' });
   }
 };
 
