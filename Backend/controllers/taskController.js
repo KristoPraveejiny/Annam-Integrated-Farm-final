@@ -259,9 +259,9 @@ async function upsertMonthlyPayrollAfterApproval({ farmId, managerId, workerId, 
         COALESCE(SUM(CASE WHEN LOWER(s.shift_name) = 'morning' THEN 1 ELSE 0 END), 0)::int AS morning_shifts,
         COALESCE(SUM(CASE WHEN LOWER(s.shift_name) = 'afternoon' THEN 1 ELSE 0 END), 0)::int AS afternoon_shifts,
         COALESCE(SUM(CASE WHEN LOWER(s.shift_name) = 'evening' THEN 1 ELSE 0 END), 0)::int AS evening_shifts,
-        COALESCE(SUM(CASE WHEN LOWER(sa.shift_status) != 'absent' THEN COALESCE(NULLIF(sa.total_hours, 0), EXTRACT(EPOCH FROM (sa.check_out_time - sa.check_in_time))/3600, 0) ELSE 0 END), 0)::numeric AS total_working_hours,
+        COALESCE(SUM(COALESCE(sa.total_hours, 0)), 0)::numeric AS total_working_hours,
         COALESCE(SUM(COALESCE(sa.payable_wage, COALESCE(s.base_wage, 0))), 0)::numeric AS shift_wage_earned,
-        COALESCE(SUM(GREATEST(COALESCE(sa.total_hours, 0) - COALESCE(s.standard_hours, 0), 0) * COALESCE(s.overtime_rate, 0)), 0)::numeric AS overtime_pay
+        COALESCE(SUM(GREATEST(COALESCE(sa.total_hours, 0) - COALESCE(s.standard_hours, 0), 0) * COALESCE(NULLIF(s.base_wage, 0) / NULLIF(s.standard_hours, 0), s.hourly_rate, 0)), 0)::numeric AS overtime_pay
       FROM shift_attendances sa
       LEFT JOIN shifts s ON sa.shift_id = s.id
       WHERE sa.farm_id = $1
@@ -521,18 +521,26 @@ export async function syncAttendanceFromCompletedTasks({ farmId, workerId = null
       t.end_time,
       t.updated_at,
       t.working_hours,
+<<<<<<< HEAD
       t.status,
       t.task_wage,
       t.completion_percentage,
       t.approved_progress,
       sh.base_wage,
       TO_CHAR(COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.end_time, t.updated_at))), 'YYYY-MM-DD') AS attendance_date
+=======
+      DATE(COALESCE(t.completed_at, t.end_time, t.updated_at)) AS attendance_date
+>>>>>>> 82308c579bae6581852f08a5a4416c7b329eccba
     FROM tasks t
     LEFT JOIN shifts sh ON sh.id = t.shift_id
     LEFT JOIN shift_attendances sa
       ON sa.worker_id = t.assigned_to_user_id
       AND sa.shift_id = t.shift_id
+<<<<<<< HEAD
       AND sa.date = TO_CHAR(COALESCE(t.due_date, DATE(COALESCE(t.completed_at, t.end_time, t.updated_at))), 'YYYY-MM-DD')::date
+=======
+      AND DATE_TRUNC('second', sa.check_out_time) = DATE_TRUNC('second', COALESCE(t.completed_at, t.end_time, t.updated_at))
+>>>>>>> 82308c579bae6581852f08a5a4416c7b329eccba
     WHERE t.farm_id = $1
       AND LOWER(t.status) IN ('completed', 'approved', 'rejected')
       AND t.assigned_to_user_id IS NOT NULL
@@ -556,9 +564,9 @@ export async function syncAttendanceFromCompletedTasks({ farmId, workerId = null
     const existingAttendance = await pool.query(
       `SELECT id FROM shift_attendances
        WHERE worker_id = $1 AND shift_id = $3 AND farm_id = $4
-         AND date = $2::date
+         AND DATE_TRUNC('second', check_out_time) = DATE_TRUNC('second', $2::timestamptz)
        LIMIT 1`,
-      [task.worker_id, attendanceDate, task.shift_id, farmId]
+      [task.worker_id, checkOutTime, task.shift_id, farmId]
     );
 
     if (existingAttendance.rows.length > 0) {
@@ -1417,6 +1425,7 @@ export async function reviewTask(req, res) {
       return res.status(400).json({ error: 'A mandatory reason is required to approve a task with High/Medium risk or low verification score.' });
     }
 
+<<<<<<< HEAD
     const previousApprovedProgress = Math.min(100, Math.max(0, Number(task.approved_progress || 0)));
     const cumulativeProgress = Math.min(100, Math.max(0, Number(approvedCompletionPercentage)));
     let approvedDelta = 0;
@@ -1441,10 +1450,14 @@ export async function reviewTask(req, res) {
     const rejectionEntitlement = Number((rejectionBaseWage * REJECTED_TASK_WAGE_RATE).toFixed(2));
 
     let updateQuery = `
+=======
+    const result = await pool.query(`
+>>>>>>> 82308c579bae6581852f08a5a4416c7b329eccba
       UPDATE tasks
-      SET status = $1, manager_review_notes = $2, manager_reviewed_at = NOW(), updated_at = NOW(), needs_manager_review = false
+      SET status = $1, manager_review_notes = $2, manager_reviewed_at = NOW(), updated_at = NOW()
       WHERE id = $3 AND farm_id = $4
       RETURNING *
+<<<<<<< HEAD
     `;
     let queryParams = [status, reason || null, taskId, farmId];
 
@@ -1525,7 +1538,13 @@ export async function reviewTask(req, res) {
 
       await upsertMonthlyPayrollAfterApproval({ farmId, managerId: userId, workerId, effectiveDate: attendanceDate });
     }
+=======
+    `, [status, reason || null, taskId, farmId]);
 
+    const updatedTask = result.rows[0];
+    const workerId = task.assigned_to_user_id;
+    const attendanceDate = normalizeDateInput(updatedTask.completed_at || updatedTask.end_time || updatedTask.updated_at || new Date()) || new Date().toISOString().slice(0, 10);
+>>>>>>> 82308c579bae6581852f08a5a4416c7b329eccba
 
     // Increment rework count if not approved
     if (status !== 'approved') {
@@ -1547,18 +1566,7 @@ export async function reviewTask(req, res) {
     // If Approved, Mark Attendance
     if (status === 'approved') {
       const checkInTime = updatedTask.started_at || updatedTask.updated_at;
-      let checkOutTime = updatedTask.completed_at;
-      if (!checkOutTime) {
-        const finishUpdate = await pool.query(
-          `SELECT created_at FROM task_updates WHERE task_id = $1 AND progress_percentage >= 100 ORDER BY created_at DESC LIMIT 1`,
-          [taskId]
-        );
-        if (finishUpdate.rows.length > 0) {
-          checkOutTime = finishUpdate.rows[0].created_at;
-        } else {
-          checkOutTime = updatedTask.updated_at;
-        }
-      }
+      const checkOutTime = updatedTask.completed_at || updatedTask.updated_at;
 
       // Some submission paths never stamp completed_at / working_hours, which left the task
       // showing 0 hours. Backfill them here from the actual start -> final-evidence window.
@@ -1598,7 +1606,11 @@ export async function reviewTask(req, res) {
         if (shiftRes.rows.length > 0) {
           fullShiftWage = shiftRes.rows[0].base_wage || 0;
         }
+      }
+      
+      const payableWage = (Number(fullShiftWage) * (Number(approvedCompletionPercentage) / 100)).toFixed(2);
 
+<<<<<<< HEAD
         // Aggregate hours across every approved task of this worker for the same shift/day,
         // otherwise a second approval would overwrite the first task's hours.
         const shiftTotals = await pool.query(`
@@ -1635,6 +1647,17 @@ export async function reviewTask(req, res) {
             VALUES ($1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10, $11)
           `, [workerId, attendanceDate, updatedTask.shift_id, aggregatedCheckIn, aggregatedCheckOut, aggregatedHours, attendanceStatus, farmId, fullShiftWage, cumulativeProgress, payableWage]);
         }
+=======
+      if (existingAttendance.rows.length > 0) {
+        await pool.query(`
+            UPDATE shift_attendances SET check_in_time = $1, check_out_time = $2, total_hours = $3, shift_status = $4, full_shift_wage = $6, approved_completion_percentage = $7, payable_wage = $8, updated_at = NOW() WHERE id = $5
+          `, [checkInTime, checkOutTime, updatedTask.working_hours, attendanceStatus, existingAttendance.rows[0].id, fullShiftWage, approvedCompletionPercentage, payableWage]);
+      } else {
+        await pool.query(`
+            INSERT INTO shift_attendances (worker_id, date, shift_id, check_in_time, check_out_time, total_hours, shift_status, farm_id, full_shift_wage, approved_completion_percentage, payable_wage)
+            VALUES ($1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+          `, [workerId, attendanceDate, updatedTask.shift_id, checkInTime, checkOutTime, updatedTask.working_hours, attendanceStatus, farmId, fullShiftWage, approvedCompletionPercentage, payableWage]);
+>>>>>>> 82308c579bae6581852f08a5a4416c7b329eccba
       }
 
       await upsertMonthlyPayrollAfterApproval({ farmId, managerId: userId, workerId, effectiveDate: attendanceDate });
@@ -1961,6 +1984,7 @@ export async function reviewTaskUpdate(req, res) {
     `, [newStatus, reason || null, updateId]);
 
     if (newStatus === 'Approved') {
+<<<<<<< HEAD
       const cumulativeProgress = Math.min(100, Math.max(0, approvedPercentage !== undefined
         ? parseInt(approvedPercentage, 10)
         : parseInt(update.progress_percentage || 0, 10)));
@@ -1984,27 +2008,39 @@ export async function reviewTaskUpdate(req, res) {
         payableWage = (Number(fullShiftWage) * (Number(cumulativeProgress) / 100)).toFixed(2);
         earnedAmount = Number((Number(fullShiftWage) * (Number(approvedDelta) / 100)).toFixed(2));
       }
+=======
+      const prog = approvedPercentage !== undefined ? parseInt(approvedPercentage, 10) : parseInt(update.progress_percentage || 0, 10);
+      const earnedAmount = (Number(update.task_wage || 0) * prog) / 100;
+>>>>>>> 82308c579bae6581852f08a5a4416c7b329eccba
 
       await pool.query(`
         UPDATE task_updates SET approved_progress = $1 WHERE id = $2
-      `, [cumulativeProgress, updateId]);
+      `, [prog, updateId]);
 
       await pool.query(`
         UPDATE tasks 
-        SET approved_progress = $1,
+        SET approved_progress = approved_progress + $1,
             earned_salary = earned_salary + $2,
             completion_percentage = GREATEST(completion_percentage, $1),
             needs_manager_review = false
         WHERE id = $3
-      `, [cumulativeProgress, earnedAmount, update.task_id]);
+      `, [prog, earnedAmount, update.task_id]);
 
       // Create Ledger Entry
       await pool.query(`
         INSERT INTO salary_ledger (farm_id, worker_id, task_id, task_update_id, approved_progress, amount)
         VALUES ($1, $2, $3, $4, $5, $6)
-      `, [farmId, update.assigned_to_user_id, update.task_id, updateId, approvedDelta, earnedAmount]);
+      `, [farmId, update.assigned_to_user_id, update.task_id, updateId, prog, earnedAmount]);
 
+      // Update shift_attendances to reflect payable wage
       if (update.shift_id) {
+        const attendanceDate = normalizeDateInput(update.created_at) || new Date().toISOString().slice(0, 10);
+        const shiftRes = await pool.query(`SELECT base_wage FROM shifts WHERE id = $1`, [update.shift_id]);
+        let fullShiftWage = 0;
+        if (shiftRes.rows.length > 0) {
+          fullShiftWage = shiftRes.rows[0].base_wage || 0;
+        }
+        const payableWage = (Number(fullShiftWage) * (Number(prog) / 100)).toFixed(2);
 
         // Check if attendance exists
         const existingAttendance = await pool.query(
@@ -2035,7 +2071,11 @@ export async function reviewTaskUpdate(req, res) {
             SET full_shift_wage = $1, approved_completion_percentage = $2, payable_wage = $3, shift_status = 'Present',
                 total_hours = GREATEST(COALESCE(total_hours, 0), $5::numeric), updated_at = NOW()
             WHERE id = $4
+<<<<<<< HEAD
           `, [fullShiftWage, cumulativeProgress, payableWage, existingAttendance.rows[0].id, aggregatedHours]);
+=======
+          `, [fullShiftWage, prog, payableWage, existingAttendance.rows[0].id]);
+>>>>>>> 82308c579bae6581852f08a5a4416c7b329eccba
         } else {
           // If not exists, insert it
           const checkInTime = update.created_at || new Date();
@@ -2052,9 +2092,14 @@ export async function reviewTaskUpdate(req, res) {
             checkOutTime,
             farmId,
             fullShiftWage,
+<<<<<<< HEAD
             cumulativeProgress,
             payableWage,
             aggregatedHours
+=======
+            prog,
+            payableWage
+>>>>>>> 82308c579bae6581852f08a5a4416c7b329eccba
           ]);
         }
 

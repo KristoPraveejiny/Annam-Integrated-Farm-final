@@ -25,6 +25,7 @@ async function ensureFeedSchedulesTable() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
+<<<<<<< HEAD
 
   try {
     await pool.query(`ALTER TABLE feed_schedules ADD COLUMN assigned_worker_id UUID REFERENCES app_users(id) ON DELETE SET NULL`);
@@ -67,6 +68,8 @@ async function ensureFeedSchedulesTable() {
       ON feed_schedules (farm_id, assigned_worker_id)
   `);
 
+=======
+>>>>>>> 82308c579bae6581852f08a5a4416c7b329eccba
   await pool.query(`
     CREATE TABLE IF NOT EXISTS feed_logs (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -951,6 +954,7 @@ export async function getFeedSummary(req, res) {
 
     res.json({
       animalsFedToday: logs.rows.length,
+<<<<<<< HEAD
       pendingFeedings: pending,
       missedFeedings: missed,
       completedFeedings: completed,
@@ -960,6 +964,11 @@ export async function getFeedSummary(req, res) {
       completionPercentage: schedules.rows.length > 0
         ? Math.round((completed / schedules.rows.length) * 100)
         : 0,
+=======
+      pendingFeedings: schedules.filter((item) => String(item.status || '').toLowerCase() === 'planned').length,
+      missedFeedings: schedules.filter((item) => String(item.status || '').toLowerCase() === 'missed').length,
+      completionPercentage: schedules.length ? Math.round((logs.rows.length / schedules.length) * 100) : 0,
+>>>>>>> 82308c579bae6581852f08a5a4416c7b329eccba
       ...totals,
     });
   } catch (error) {
